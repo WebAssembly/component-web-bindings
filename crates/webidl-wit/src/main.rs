@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
+use anyhow::Result;
 use clap::Parser;
+use webidl_wit::Source;
 
 /// Generate WIT for the web platform from WebIDL.
 #[derive(Parser)]
@@ -16,10 +18,42 @@ struct Args {
     output: Option<PathBuf>,
 }
 
-fn main() {
+fn main() -> Result<()> {
     let args = Args::parse();
-    println!(
-        "inputs={:?} global={} output={:?}",
-        args.inputs, args.global, args.output
-    );
+
+    // Get all WebIDL files from inputs
+    let mut paths = Vec::new();
+    for input in &args.inputs {
+        if input.is_dir() {
+            for entry in std::fs::read_dir(input)? {
+                let path = entry?.path();
+                if path
+                    .extension()
+                    .is_some_and(|ext| ext == "idl" || ext == "webidl")
+                {
+                    paths.push(path);
+                }
+            }
+        } else {
+            paths.push(input.clone());
+        }
+    }
+    paths.sort();
+
+    let mut sources = Vec::new();
+    sources.push(Source {
+        name: "prelude.webidl".into(),
+        text: include_str!("prelude.webidl").into(),
+    });
+    for p in paths {
+        let text = std::fs::read_to_string(&p)?;
+        sources.push(Source {
+            name: p.display().to_string(),
+            text: text,
+        });
+    }
+
+    let output = webidl_wit::generate(&sources, &args.global);
+
+    Ok(())
 }

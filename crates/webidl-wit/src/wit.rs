@@ -1,0 +1,94 @@
+#[derive(Clone, Debug, PartialEq)]
+pub enum Type {
+    Bool,
+    S8,
+    U8,
+    S16,
+    U16,
+    S32,
+    U32,
+    S64,
+    U64,
+    F32,
+    F64,
+    String,
+    List(Box<Type>),
+    Option(Box<Type>),
+    Result(Option<Box<Type>>, Option<Box<Type>>),
+    Map(Box<Type>, Box<Type>),
+    Defined(String),
+    Borrow(String),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FuncAnnotations {
+    pub constructor: bool,
+    pub method: bool,
+    pub static_: bool,
+    pub get: bool,
+    pub set: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Func {
+    pub name: String,
+    pub external_id: Option<String>,
+    pub annotations: FuncAnnotations,
+    pub params: Vec<(String, Type)>,
+    pub result: Option<Type>,
+    pub docs: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeDef {}
+
+/// ```wit
+/// use types.{errno as my-errno, size}
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct Use {
+    pub interface: String,
+    pub names: Vec<(String, Option<String>)>,
+}
+
+/// ```wit
+/// // Some doc comment
+/// interface types {
+///     use wasi:clocks/wall-clock.{datetime};
+///
+///     record stat {
+///       ino: u64,
+///       size: u64,
+///       // ...
+///     }
+///
+///     stat-file: func(path: string) -> result<stat>;
+/// }
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct Interface {
+    pub name: String,
+    pub docs: Vec<String>,
+    pub uses: Vec<Use>,
+    pub types: Vec<TypeDef>,
+    pub funcs: Vec<Func>,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldItem {
+    pub name: String,
+    pub external_id: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct World {
+    pub name: String,
+    pub imports: Vec<WorldItem>,
+    pub exports: Vec<WorldItem>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Package {
+    pub name: String,
+    pub interfaces: Vec<Interface>,
+}
