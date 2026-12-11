@@ -53,7 +53,8 @@ fn main() -> Result<()> {
         });
     }
 
-    let output = webidl_wit::generate(&sources, &args.global);
+    let mut diagnostics = DiagnosticsBuilder::new();
+    let mut defs = parse::webidl2ir(sources, &mut diagnostics);
 
     Ok(())
 }
