@@ -1,0 +1,516 @@
+From 2c63c42bea8d2ec5fc0b0b35fe47be23a2b7293a Mon Sep 17 00:00:00 2001
+From: Ryan Hunt <rhunt@eqrion.net>
+Date: Thu, 22 Oct 2026 15:53:54 -0500
+Subject: [PATCH 2/3] weedle: Parse current spec WebIDL
+
+All of @webref/idl 3.86.0 now parses. Fixes are in the grammar itself
+rather than a text preprocessor:
+
+- async_iterable, async_sequence, ObservableArray and bigint
+- extended attributes on generic type arguments and required
+  dictionary members
+- const namespace members, callback constructors, [Exposed=*]
+- integer and float extended attribute values
+- parse() errors on trailing input instead of panicking
+
+The changes are listed in VENDORED.md for upstreaming.
+---
+ crates/weedle/src/attribute.rs  | 51 ++++++++++++++++++++++++++-------
+ crates/weedle/src/dictionary.rs | 14 +++++++--
+ crates/weedle/src/interface.rs  | 18 ++++++------
+ crates/weedle/src/lib.rs        | 20 +++++++++----
+ crates/weedle/src/namespace.rs  |  8 ++++++
+ crates/weedle/src/term.rs       | 40 ++++++++++++++++++++++----
+ crates/weedle/src/types.rs      | 36 +++++++++++++++++++----
+ 7 files changed, 147 insertions(+), 40 deletions(-)
+
+diff --git a/crates/weedle/src/attribute.rs b/crates/weedle/src/attribute.rs
+index 0a70450..57eb773 100644
+--- a/crates/weedle/src/attribute.rs
++++ b/crates/weedle/src/attribute.rs
+@@ -1,12 +1,12 @@
+ use crate::argument::ArgumentList;
+ use crate::common::{Bracketed, Identifier, Parenthesized, Punctuated};
+-use crate::literal::StringLit;
++use crate::literal::{FloatLit, IntegerLit, StringLit};
+ 
+ /// Parses a list of attributes. Ex: `[ attribute1, attribute2 ]`
+ pub type ExtendedAttributeList<'a> = Bracketed<Punctuated<ExtendedAttribute<'a>, term!(,)>>;
+ 
+-/// Matches comma separated identifier list
+-pub type IdentifierList<'a> = Punctuated<Identifier<'a>, term!(,)>;
++/// Matches comma separated value list
++pub type ValueList<'a> = Punctuated<ExtendedAttributeValue<'a>, term!(,)>;
+ 
+ ast_types! {
+     /// Parses on of the forms of attribute
+@@ -28,20 +28,27 @@ ast_types! {
+             args: Parenthesized<ArgumentList<'a>>,
+ 
+         }),
+-        /// Parses an identifier list. Ex: `Exposed=((Window,Worker))`
++        /// Parses a value list. Ex: `Exposed=((Window,Worker))`, `ReflectRange=((0, 8))`
+         ///
+         /// (( )) means ( ) chars
+         IdentList(struct ExtendedAttributeIdentList<'a> {
+             identifier: Identifier<'a>,
+             assign: term!(=),
+-            list: Parenthesized<IdentifierList<'a>>,
++            list: Parenthesized<ValueList<'a>>,
+         }),
+-        /// Parses an attribute with an identifier. Ex: `PutForwards=name`
++        /// Parses a wildcard attribute. Ex: `Exposed=*`
++        #[derive(Copy)]
++        Wildcard(struct ExtendedAttributeWildcard<'a> {
++            identifier: Identifier<'a>,
++            assign: term!(=),
++            asterisk: term!(*),
++        }),
++        /// Parses an attribute with a value. Ex: `PutForwards=name`, `ReflectDefault=1.0`
+         #[derive(Copy)]
+         Ident(struct ExtendedAttributeIdent<'a> {
+             lhs_identifier: Identifier<'a>,
+             assign: term!(=),
+-            rhs: IdentifierOrString<'a>,
++            rhs: ExtendedAttributeValue<'a>,
+         }),
+         /// Parses a plain attribute. Ex: `Replaceable`
+         #[derive(Copy)]
+@@ -50,11 +57,13 @@ ast_types! {
+         )),
+     }
+ 
+-    /// Parses `stringifier|static`
++    /// Parses the value of an attribute: an identifier, string, float or integer
+     #[derive(Copy)]
+-    enum IdentifierOrString<'a> {
+-        Identifier(Identifier<'a>),
++    enum ExtendedAttributeValue<'a> {
++        Float(FloatLit<'a>),
++        Integer(IntegerLit<'a>),
+         String(StringLit<'a>),
++        Identifier(Identifier<'a>),
+     }
+ }
+ 
+@@ -79,7 +88,27 @@ mod test {
+         "";
+         ExtendedAttributeIdent;
+         lhs_identifier.0 == "PutForwards";
+-        rhs == IdentifierOrString::Identifier(Identifier("name"));
++        rhs == ExtendedAttributeValue::Identifier(Identifier("name"));
++    });
++
++    test!(should_parse_attribute_float { "ReflectDefault=1.0" =>
++        "";
++        ExtendedAttributeIdent;
++        lhs_identifier.0 == "ReflectDefault";
++        rhs == ExtendedAttributeValue::Float(FloatLit::Value(crate::literal::FloatValueLit("1.0")));
++    });
++
++    test!(should_parse_integer_list { "ReflectRange=(0, 8)" =>
++        "";
++        ExtendedAttributeIdentList;
++        identifier.0 == "ReflectRange";
++        list.body.list.len() == 2;
++    });
++
++    test!(should_parse_wildcard { "Exposed=*" =>
++        "";
++        ExtendedAttributeWildcard;
++        identifier.0 == "Exposed";
+     });
+ 
+     test!(should_parse_ident_list { "Exposed=(Window,Worker)" =>
+diff --git a/crates/weedle/src/dictionary.rs b/crates/weedle/src/dictionary.rs
+index b775d52..d5278b8 100644
+--- a/crates/weedle/src/dictionary.rs
++++ b/crates/weedle/src/dictionary.rs
+@@ -1,17 +1,17 @@
+ use crate::attribute::ExtendedAttributeList;
+ use crate::common::{Default, Docstring, Identifier};
+-use crate::types::Type;
++use crate::types::AttributedType;
+ 
+ /// Parses dictionary members
+ pub type DictionaryMembers<'a> = Vec<DictionaryMember<'a>>;
+ 
+ ast_types! {
+-    /// Parses dictionary member `[attributes]? required? type identifier ( = default )?;`
++    /// Parses dictionary member `[attributes]? required? [attributes]? type identifier ( = default )?;`
+     struct DictionaryMember<'a> {
+         docstring: Option<Docstring>,
+         attributes: Option<ExtendedAttributeList<'a>>,
+         required: Option<term!(required)>,
+-        type_: Type<'a>,
++        type_: AttributedType<'a>,
+         identifier: Identifier<'a>,
+         default: Option<Default<'a>>,
+         semi_colon: term!(;),
+@@ -31,4 +31,12 @@ mod test {
+         identifier.0 == "num";
+         default.is_some();
+     });
++
++    test!(should_parse_required_attributed_dictionary_member { "required [EnforceRange] unsigned long num;" =>
++        "";
++        DictionaryMember;
++        required.is_some();
++        type_.attributes.is_some();
++        identifier.0 == "num";
++    });
+ }
+diff --git a/crates/weedle/src/interface.rs b/crates/weedle/src/interface.rs
+index ab3c10d..32f7533 100644
+--- a/crates/weedle/src/interface.rs
++++ b/crates/weedle/src/interface.rs
+@@ -77,20 +77,20 @@ ast_types! {
+                 semi_colon: term!(;),
+             }),
+         }),
+-        /// Parses an async iterable declaration `[attributes]? async (iterable<attributedtype> | iterable<attributedtype, attributedtype>) (( args ))? ;`
++        /// Parses an async iterable declaration `[attributes]? (async_iterable<attributedtype> | async_iterable<attributedtype, attributedtype>) (( args ))? ;`
+         AsyncIterable(enum AsyncIterableInterfaceMember<'a> {
+-            /// Parses an async iterable declaration `[attributes]? async iterable<attributedtype> (( args ))? ;`
++            /// Parses an async iterable declaration `[attributes]? async_iterable<attributedtype> (( args ))? ;`
+             Single(struct SingleTypedAsyncIterable<'a> {
+                 attributes: Option<ExtendedAttributeList<'a>>,
+-                async_iterable: (term!(async), term!(iterable)),
++                async_iterable: term!(async_iterable),
+                 generics: Generics<AttributedType<'a>>,
+                 args: Option<Parenthesized<ArgumentList<'a>>>,
+                 semi_colon: term!(;),
+             }),
+-            /// Parses an async iterable declaration `[attributes]? async iterable<attributedtype, attributedtype> (( args ))? ;`
++            /// Parses an async iterable declaration `[attributes]? async_iterable<attributedtype, attributedtype> (( args ))? ;`
+             Double(struct DoubleTypedAsyncIterable<'a> {
+                 attributes: Option<ExtendedAttributeList<'a>>,
+-                async_iterable: (term!(async), term!(iterable)),
++                async_iterable: term!(async_iterable),
+                 generics: Generics<(AttributedType<'a>, term!(,), AttributedType<'a>)>,
+                 args: Option<Parenthesized<ArgumentList<'a>>>,
+                 semi_colon: term!(;),
+@@ -199,28 +199,28 @@ mod test {
+         attributes.is_none();
+     });
+ 
+-    test!(should_parse_double_typed_async_iterable { "async iterable<long, long>;" =>
++    test!(should_parse_double_typed_async_iterable { "async_iterable<long, long>;" =>
+         "";
+         DoubleTypedAsyncIterable;
+         attributes.is_none();
+         args.is_none();
+     });
+ 
+-    test!(should_parse_double_typed_async_iterable_with_args { "async iterable<long, long>(long a);" =>
++    test!(should_parse_double_typed_async_iterable_with_args { "async_iterable<long, long>(long a);" =>
+         "";
+         DoubleTypedAsyncIterable;
+         attributes.is_none();
+         args.is_some();
+     });
+ 
+-    test!(should_parse_single_typed_async_iterable { "async iterable<long>;" =>
++    test!(should_parse_single_typed_async_iterable { "async_iterable<long>;" =>
+         "";
+         SingleTypedAsyncIterable;
+         attributes.is_none();
+         args.is_none();
+     });
+ 
+-    test!(should_parse_single_typed_async_iterable_with_args { "async iterable<long>(long a);" =>
++    test!(should_parse_single_typed_async_iterable_with_args { "async_iterable<long>(long a);" =>
+         "";
+         SingleTypedAsyncIterable;
+         attributes.is_none();
+diff --git a/crates/weedle/src/lib.rs b/crates/weedle/src/lib.rs
+index 71ab7c3..07f0cf3 100644
+--- a/crates/weedle/src/lib.rs
++++ b/crates/weedle/src/lib.rs
+@@ -65,10 +65,12 @@ pub mod types;
+ /// ```
+ pub fn parse(raw: &str) -> Result<Definitions<'_>, Err<Error<&str>>> {
+     let (remaining, parsed) = Definitions::parse(raw)?;
+-    assert!(
+-        remaining.is_empty(),
+-        "There is redundant raw data after parsing"
+-    );
++    if !remaining.is_empty() {
++        return Err(Err::Failure(Error::new(
++            remaining,
++            nom::error::ErrorKind::Eof,
++        )));
++    }
+     Ok(parsed)
+ }
+ 
+@@ -97,10 +99,11 @@ pub type Definitions<'a> = Vec<Definition<'a>>;
+ ast_types! {
+     /// Parses a definition
+     enum Definition<'a> {
+-        /// Parses `[attributes]? callback identifier = type ( (arg1, arg2, ..., argN)? );`
++        /// Parses `[attributes]? callback constructor? identifier = type ( (arg1, arg2, ..., argN)? );`
+         Callback(struct CallbackDefinition<'a> {
+             attributes: Option<ExtendedAttributeList<'a>>,
+             callback: term!(callback),
++            constructor: Option<term!(constructor)>,
+             identifier: Identifier<'a>,
+             assign: term!(=),
+             return_type: ReturnType<'a>,
+@@ -390,6 +393,13 @@ mod test {
+         arguments.body.list.len() == 1;
+     });
+ 
++    test!(should_parse_callback_constructor { "callback constructor CustomElementConstructor = HTMLElement ();" =>
++        "";
++        CallbackDefinition;
++        constructor.is_some();
++        identifier.0 == "CustomElementConstructor";
++    });
++
+     test!(should_parse_with_line_comments { "
+         // This is a comment
+         callback AsyncOperationCallback = undefined (DOMString status);
+diff --git a/crates/weedle/src/namespace.rs b/crates/weedle/src/namespace.rs
+index 60673cd..71b0086 100644
+--- a/crates/weedle/src/namespace.rs
++++ b/crates/weedle/src/namespace.rs
+@@ -1,6 +1,7 @@
+ use crate::argument::ArgumentList;
+ use crate::attribute::ExtendedAttributeList;
+ use crate::common::{Docstring, Identifier, Parenthesized};
++use crate::interface::ConstMember;
+ use crate::types::{AttributedType, ReturnType};
+ 
+ /// Parses namespace members declaration
+@@ -30,6 +31,7 @@ ast_types! {
+             identifier: Identifier<'a>,
+             semi_colon: term!(;),
+         }),
++        Const(ConstMember<'a>),
+     }
+ }
+ 
+@@ -51,4 +53,10 @@ mod test {
+         attributes.is_none();
+         identifier.is_none();
+     });
++
++    test!(should_parse_const_namespace_member { "const unsigned long FLAG = 0x0001;" =>
++        "";
++        ConstMember;
++        identifier.0 == "FLAG";
++    });
+ }
+diff --git a/crates/weedle/src/term.rs b/crates/weedle/src/term.rs
+index d73de79..f0f5b33 100644
+--- a/crates/weedle/src/term.rs
++++ b/crates/weedle/src/term.rs
+@@ -101,7 +101,10 @@ generate_terms! {
+     GreaterThan => ">",
+ 
+     /// Represents the terminal symbol `?`
+-    QMark => "?"
++    QMark => "?",
++
++    /// Represents the terminal symbol `*`
++    Asterisk => "*"
+ }
+ 
+ generate_terms_for_names! {
+@@ -111,8 +114,11 @@ generate_terms_for_names! {
+     /// Represents the terminal symbol `optional`
+     Optional => "optional",
+ 
+-    /// Represents the terminal symbol `async`
+-    Async => "async",
++    /// Represents the terminal symbol `async_iterable`
++    AsyncIterable => "async_iterable",
++
++    /// Represents the terminal symbol `async_sequence`
++    AsyncSequence => "async_sequence",
+ 
+     /// Represents the terminal symbol `attribute`
+     Attribute => "attribute",
+@@ -180,6 +186,9 @@ generate_terms_for_names! {
+     /// Represents the terminal symbol `symbol`
+     Symbol => "symbol",
+ 
++    /// Represents the terminal symbol `bigint`
++    BigInt => "bigint",
++
+     /// Represents the terminal symbol `Infinity`
+     NegInfinity => "-Infinity",
+ 
+@@ -192,6 +201,9 @@ generate_terms_for_names! {
+     /// Represents the terminal symbol `FrozenArray`
+     FrozenArray => "FrozenArray",
+ 
++    /// Represents the terminal symbol `ObservableArray`
++    ObservableArray => "ObservableArray",
++
+     /// Represents the terminal symbol `Infinity`
+     Infinity => "Infinity",
+ 
+@@ -357,6 +369,9 @@ macro_rules! term {
+     (>) => {
+         $crate::term::GreaterThan
+     };
++    (*) => {
++        $crate::term::Asterisk
++    };
+     (?) => {
+         $crate::term::QMark
+     };
+@@ -366,8 +381,11 @@ macro_rules! term {
+     (optional) => {
+         $crate::term::Optional
+     };
+-    (async) => {
+-        $crate::term::Async
++    (async_iterable) => {
++        $crate::term::AsyncIterable
++    };
++    (async_sequence) => {
++        $crate::term::AsyncSequence
+     };
+     (attribute) => {
+         $crate::term::Attribute
+@@ -435,6 +453,9 @@ macro_rules! term {
+     (symbol) => {
+         $crate::term::Symbol
+     };
++    (bigint) => {
++        $crate::term::BigInt
++    };
+     (- Infinity) => {
+         $crate::term::NegInfinity
+     };
+@@ -447,6 +468,9 @@ macro_rules! term {
+     (FrozenArray) => {
+         $crate::term::FrozenArray
+     };
++    (ObservableArray) => {
++        $crate::term::ObservableArray
++    };
+     (Infinity) => {
+         $crate::term::Infinity
+     };
+@@ -631,9 +655,11 @@ mod test {
+         assign, Assign, "=";
+         greaterthan, GreaterThan, ">";
+         qmark, QMark, "?";
++        asterisk, Asterisk, "*";
+         or, Or, "or";
+         optional, Optional, "optional";
+-        async_, Async, "async";
++        async_iterable, AsyncIterable, "async_iterable";
++        async_sequence, AsyncSequence, "async_sequence";
+         attribute, Attribute, "attribute";
+         callback, Callback, "callback";
+         const_, Const, "const";
+@@ -656,10 +682,12 @@ mod test {
+         typedef, Typedef, "typedef";
+         unrestricted, Unrestricted, "unrestricted";
+         symbol, Symbol, "symbol";
++        bigint, BigInt, "bigint";
+         neginfinity, NegInfinity, "-Infinity";
+         bytestring, ByteString, "ByteString";
+         domstring, DOMString, "DOMString";
+         frozenarray, FrozenArray, "FrozenArray";
++        observablearray, ObservableArray, "ObservableArray";
+         infinity, Infinity, "Infinity";
+         nan, NaN, "NaN";
+         usvstring, USVString, "USVString";
+diff --git a/crates/weedle/src/types.rs b/crates/weedle/src/types.rs
+index 913c307..424c23b 100644
+--- a/crates/weedle/src/types.rs
++++ b/crates/weedle/src/types.rs
+@@ -29,8 +29,10 @@ ast_types! {
+         DOMString(MayBeNull<term!(DOMString)>),
+         USVString(MayBeNull<term!(USVString)>),
+         Sequence(MayBeNull<SequenceType<'a>>),
++        AsyncSequence(MayBeNull<AsyncSequenceType<'a>>),
+         Object(MayBeNull<term!(object)>),
+         Symbol(MayBeNull<term!(symbol)>),
++        BigInt(MayBeNull<term!(bigint)>),
+         Error(MayBeNull<term!(Error)>),
+         ArrayBuffer(MayBeNull<term!(ArrayBuffer)>),
+         DataView(MayBeNull<term!(DataView)>),
+@@ -46,20 +48,33 @@ ast_types! {
+         ArrayBufferView(MayBeNull<term!(ArrayBufferView)>),
+         BufferSource(MayBeNull<term!(BufferSource)>),
+         FrozenArrayType(MayBeNull<FrozenArrayType<'a>>),
++        ObservableArrayType(MayBeNull<ObservableArrayType<'a>>),
+         RecordType(MayBeNull<RecordType<'a>>),
+         Identifier(MayBeNull<Identifier<'a>>),
+     }
+ 
+-    /// Parses `sequence<Type>`
++    /// Parses `sequence<[attributes]? Type>`
+     struct SequenceType<'a> {
+         sequence: term!(sequence),
+-        generics: Generics<Box<Type<'a>>>,
++        generics: Generics<Box<AttributedType<'a>>>,
+     }
+ 
+-    /// Parses `FrozenArray<Type>`
++    /// Parses `async_sequence<[attributes]? Type>`
++    struct AsyncSequenceType<'a> {
++        async_sequence: term!(async_sequence),
++        generics: Generics<Box<AttributedType<'a>>>,
++    }
++
++    /// Parses `FrozenArray<[attributes]? Type>`
+     struct FrozenArrayType<'a> {
+         frozen_array: term!(FrozenArray),
+-        generics: Generics<Box<Type<'a>>>,
++        generics: Generics<Box<AttributedType<'a>>>,
++    }
++
++    /// Parses `ObservableArray<[attributes]? Type>`
++    struct ObservableArrayType<'a> {
++        observable_array: term!(ObservableArray),
++        generics: Generics<Box<AttributedType<'a>>>,
+     }
+ 
+     /// Parses a nullable type. Ex: `object | object??`
+@@ -117,10 +132,10 @@ ast_types! {
+         }),
+     }
+ 
+-    /// Parses `record<StringType, Type>`
++    /// Parses `record<StringType, [attributes]? Type>`
+     struct RecordType<'a> {
+         record: term!(record),
+-        generics: Generics<(Box<RecordKeyType<'a>>, term!(,), Box<Type<'a>>)>,
++        generics: Generics<(Box<RecordKeyType<'a>>, term!(,), Box<AttributedType<'a>>)>,
+     }
+ 
+     /// Parses one of the string types `ByteString|DOMString|USVString` or any other type.
+@@ -229,6 +244,9 @@ mod test {
+             ArrayBufferView == "ArrayBufferView",
+             BufferSource == "BufferSource",
+             FrozenArrayType == "FrozenArray<short>",
++            ObservableArrayType == "ObservableArray<short>",
++            AsyncSequence == "async_sequence<any>",
++            BigInt == "bigint",
+             RecordType == "record<DOMString, short>",
+             Identifier == "mango"
+         }
+@@ -309,6 +327,12 @@ mod test {
+         FrozenArrayType;
+     });
+ 
++    test!(should_parse_attributed_sequence_type { "sequence<[EnforceRange] unsigned long>" =>
++        "";
++        SequenceType;
++        generics.body.attributes.is_some();
++    });
++
+     test!(should_parse_sequence_type { "sequence<short>" =>
+         "";
+         SequenceType;
+-- 
+2.54.0 (Apple Git-157)
+

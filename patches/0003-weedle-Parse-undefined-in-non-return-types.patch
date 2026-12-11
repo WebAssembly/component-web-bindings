@@ -1,0 +1,34 @@
+From ab3131efe9beebdada5ab29a2aaf3e7e6a8ca6f2 Mon Sep 17 00:00:00 2001
+From: Ryan Hunt <rhunt@eqrion.net>
+Date: Thu, 22 Oct 2026 16:06:26 -0500
+Subject: [PATCH 3/3] weedle: Parse undefined in non-return types
+
+WebIDL allows undefined as a distinguishable type, e.g. in
+(Event or undefined). weedle parsed it as an identifier there.
+---
+ crates/weedle/src/types.rs | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/crates/weedle/src/types.rs b/crates/weedle/src/types.rs
+index 424c23b..0ee6d89 100644
+--- a/crates/weedle/src/types.rs
++++ b/crates/weedle/src/types.rs
+@@ -33,6 +33,7 @@ ast_types! {
+         Object(MayBeNull<term!(object)>),
+         Symbol(MayBeNull<term!(symbol)>),
+         BigInt(MayBeNull<term!(bigint)>),
++        Undefined(MayBeNull<term!(undefined)>),
+         Error(MayBeNull<term!(Error)>),
+         ArrayBuffer(MayBeNull<term!(ArrayBuffer)>),
+         DataView(MayBeNull<term!(DataView)>),
+@@ -247,6 +248,7 @@ mod test {
+             ObservableArrayType == "ObservableArray<short>",
+             AsyncSequence == "async_sequence<any>",
+             BigInt == "bigint",
++            Undefined == "undefined",
+             RecordType == "record<DOMString, short>",
+             Identifier == "mango"
+         }
+-- 
+2.54.0 (Apple Git-157)
+

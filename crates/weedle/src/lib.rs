@@ -65,10 +65,12 @@ pub mod types;
 /// ```
 pub fn parse(raw: &str) -> Result<Definitions<'_>, Err<Error<&str>>> {
     let (remaining, parsed) = Definitions::parse(raw)?;
-    assert!(
-        remaining.is_empty(),
-        "There is redundant raw data after parsing"
-    );
+    if !remaining.is_empty() {
+        return Err(Err::Failure(Error::new(
+            remaining,
+            nom::error::ErrorKind::Eof,
+        )));
+    }
     Ok(parsed)
 }
 
@@ -97,10 +99,11 @@ pub type Definitions<'a> = Vec<Definition<'a>>;
 ast_types! {
     /// Parses a definition
     enum Definition<'a> {
-        /// Parses `[attributes]? callback identifier = type ( (arg1, arg2, ..., argN)? );`
+        /// Parses `[attributes]? callback constructor? identifier = type ( (arg1, arg2, ..., argN)? );`
         Callback(struct CallbackDefinition<'a> {
             attributes: Option<ExtendedAttributeList<'a>>,
             callback: term!(callback),
+            constructor: Option<term!(constructor)>,
             identifier: Identifier<'a>,
             assign: term!(=),
             return_type: ReturnType<'a>,
@@ -388,6 +391,13 @@ mod test {
         attributes.is_none();
         identifier.0 == "AsyncOperationCallback";
         arguments.body.list.len() == 1;
+    });
+
+    test!(should_parse_callback_constructor { "callback constructor CustomElementConstructor = HTMLElement ();" =>
+        "";
+        CallbackDefinition;
+        constructor.is_some();
+        identifier.0 == "CustomElementConstructor";
     });
 
     test!(should_parse_with_line_comments { "

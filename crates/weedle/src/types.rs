@@ -29,8 +29,11 @@ ast_types! {
         DOMString(MayBeNull<term!(DOMString)>),
         USVString(MayBeNull<term!(USVString)>),
         Sequence(MayBeNull<SequenceType<'a>>),
+        AsyncSequence(MayBeNull<AsyncSequenceType<'a>>),
         Object(MayBeNull<term!(object)>),
         Symbol(MayBeNull<term!(symbol)>),
+        BigInt(MayBeNull<term!(bigint)>),
+        Undefined(MayBeNull<term!(undefined)>),
         Error(MayBeNull<term!(Error)>),
         ArrayBuffer(MayBeNull<term!(ArrayBuffer)>),
         DataView(MayBeNull<term!(DataView)>),
@@ -46,20 +49,33 @@ ast_types! {
         ArrayBufferView(MayBeNull<term!(ArrayBufferView)>),
         BufferSource(MayBeNull<term!(BufferSource)>),
         FrozenArrayType(MayBeNull<FrozenArrayType<'a>>),
+        ObservableArrayType(MayBeNull<ObservableArrayType<'a>>),
         RecordType(MayBeNull<RecordType<'a>>),
         Identifier(MayBeNull<Identifier<'a>>),
     }
 
-    /// Parses `sequence<Type>`
+    /// Parses `sequence<[attributes]? Type>`
     struct SequenceType<'a> {
         sequence: term!(sequence),
-        generics: Generics<Box<Type<'a>>>,
+        generics: Generics<Box<AttributedType<'a>>>,
     }
 
-    /// Parses `FrozenArray<Type>`
+    /// Parses `async_sequence<[attributes]? Type>`
+    struct AsyncSequenceType<'a> {
+        async_sequence: term!(async_sequence),
+        generics: Generics<Box<AttributedType<'a>>>,
+    }
+
+    /// Parses `FrozenArray<[attributes]? Type>`
     struct FrozenArrayType<'a> {
         frozen_array: term!(FrozenArray),
-        generics: Generics<Box<Type<'a>>>,
+        generics: Generics<Box<AttributedType<'a>>>,
+    }
+
+    /// Parses `ObservableArray<[attributes]? Type>`
+    struct ObservableArrayType<'a> {
+        observable_array: term!(ObservableArray),
+        generics: Generics<Box<AttributedType<'a>>>,
     }
 
     /// Parses a nullable type. Ex: `object | object??`
@@ -117,10 +133,10 @@ ast_types! {
         }),
     }
 
-    /// Parses `record<StringType, Type>`
+    /// Parses `record<StringType, [attributes]? Type>`
     struct RecordType<'a> {
         record: term!(record),
-        generics: Generics<(Box<RecordKeyType<'a>>, term!(,), Box<Type<'a>>)>,
+        generics: Generics<(Box<RecordKeyType<'a>>, term!(,), Box<AttributedType<'a>>)>,
     }
 
     /// Parses one of the string types `ByteString|DOMString|USVString` or any other type.
@@ -229,6 +245,10 @@ mod test {
             ArrayBufferView == "ArrayBufferView",
             BufferSource == "BufferSource",
             FrozenArrayType == "FrozenArray<short>",
+            ObservableArrayType == "ObservableArray<short>",
+            AsyncSequence == "async_sequence<any>",
+            BigInt == "bigint",
+            Undefined == "undefined",
             RecordType == "record<DOMString, short>",
             Identifier == "mango"
         }
@@ -307,6 +327,12 @@ mod test {
     test!(should_parse_frozen_array_type { "FrozenArray<short>" =>
         "";
         FrozenArrayType;
+    });
+
+    test!(should_parse_attributed_sequence_type { "sequence<[EnforceRange] unsigned long>" =>
+        "";
+        SequenceType;
+        generics.body.attributes.is_some();
     });
 
     test!(should_parse_sequence_type { "sequence<short>" =>

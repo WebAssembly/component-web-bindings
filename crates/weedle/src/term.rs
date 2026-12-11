@@ -101,7 +101,10 @@ generate_terms! {
     GreaterThan => ">",
 
     /// Represents the terminal symbol `?`
-    QMark => "?"
+    QMark => "?",
+
+    /// Represents the terminal symbol `*`
+    Asterisk => "*"
 }
 
 generate_terms_for_names! {
@@ -111,8 +114,11 @@ generate_terms_for_names! {
     /// Represents the terminal symbol `optional`
     Optional => "optional",
 
-    /// Represents the terminal symbol `async`
-    Async => "async",
+    /// Represents the terminal symbol `async_iterable`
+    AsyncIterable => "async_iterable",
+
+    /// Represents the terminal symbol `async_sequence`
+    AsyncSequence => "async_sequence",
 
     /// Represents the terminal symbol `attribute`
     Attribute => "attribute",
@@ -180,6 +186,9 @@ generate_terms_for_names! {
     /// Represents the terminal symbol `symbol`
     Symbol => "symbol",
 
+    /// Represents the terminal symbol `bigint`
+    BigInt => "bigint",
+
     /// Represents the terminal symbol `Infinity`
     NegInfinity => "-Infinity",
 
@@ -191,6 +200,9 @@ generate_terms_for_names! {
 
     /// Represents the terminal symbol `FrozenArray`
     FrozenArray => "FrozenArray",
+
+    /// Represents the terminal symbol `ObservableArray`
+    ObservableArray => "ObservableArray",
 
     /// Represents the terminal symbol `Infinity`
     Infinity => "Infinity",
@@ -357,6 +369,9 @@ macro_rules! term {
     (>) => {
         $crate::term::GreaterThan
     };
+    (*) => {
+        $crate::term::Asterisk
+    };
     (?) => {
         $crate::term::QMark
     };
@@ -366,8 +381,11 @@ macro_rules! term {
     (optional) => {
         $crate::term::Optional
     };
-    (async) => {
-        $crate::term::Async
+    (async_iterable) => {
+        $crate::term::AsyncIterable
+    };
+    (async_sequence) => {
+        $crate::term::AsyncSequence
     };
     (attribute) => {
         $crate::term::Attribute
@@ -435,6 +453,9 @@ macro_rules! term {
     (symbol) => {
         $crate::term::Symbol
     };
+    (bigint) => {
+        $crate::term::BigInt
+    };
     (- Infinity) => {
         $crate::term::NegInfinity
     };
@@ -446,6 +467,9 @@ macro_rules! term {
     };
     (FrozenArray) => {
         $crate::term::FrozenArray
+    };
+    (ObservableArray) => {
+        $crate::term::ObservableArray
     };
     (Infinity) => {
         $crate::term::Infinity
@@ -631,9 +655,11 @@ mod test {
         assign, Assign, "=";
         greaterthan, GreaterThan, ">";
         qmark, QMark, "?";
+        asterisk, Asterisk, "*";
         or, Or, "or";
         optional, Optional, "optional";
-        async_, Async, "async";
+        async_iterable, AsyncIterable, "async_iterable";
+        async_sequence, AsyncSequence, "async_sequence";
         attribute, Attribute, "attribute";
         callback, Callback, "callback";
         const_, Const, "const";
@@ -656,10 +682,12 @@ mod test {
         typedef, Typedef, "typedef";
         unrestricted, Unrestricted, "unrestricted";
         symbol, Symbol, "symbol";
+        bigint, BigInt, "bigint";
         neginfinity, NegInfinity, "-Infinity";
         bytestring, ByteString, "ByteString";
         domstring, DOMString, "DOMString";
         frozenarray, FrozenArray, "FrozenArray";
+        observablearray, ObservableArray, "ObservableArray";
         infinity, Infinity, "Infinity";
         nan, NaN, "NaN";
         usvstring, USVString, "USVString";

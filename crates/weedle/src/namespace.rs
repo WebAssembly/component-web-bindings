@@ -1,6 +1,7 @@
 use crate::argument::ArgumentList;
 use crate::attribute::ExtendedAttributeList;
 use crate::common::{Docstring, Identifier, Parenthesized};
+use crate::interface::ConstMember;
 use crate::types::{AttributedType, ReturnType};
 
 /// Parses namespace members declaration
@@ -30,6 +31,7 @@ ast_types! {
             identifier: Identifier<'a>,
             semi_colon: term!(;),
         }),
+        Const(ConstMember<'a>),
     }
 }
 
@@ -50,5 +52,11 @@ mod test {
         OperationNamespaceMember;
         attributes.is_none();
         identifier.is_none();
+    });
+
+    test!(should_parse_const_namespace_member { "const unsigned long FLAG = 0x0001;" =>
+        "";
+        ConstMember;
+        identifier.0 == "FLAG";
     });
 }
