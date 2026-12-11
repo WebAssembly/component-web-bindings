@@ -49,6 +49,35 @@ pub enum ExtAttrValue<'src> {
     Args,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct ExtAttrs<'src>(pub Vec<ExtAttr<'src>>);
+
+impl<'src> ExtAttrs<'src> {
+    pub fn get(&self, name: &'src str) -> Option<&ExtAttrValue<'src>> {
+        self.0.iter().find(|a| a.name == name).map(|a| &a.value)
+    }
+
+    pub fn has(&self, name: &'src str) -> bool {
+        self.get(name).is_some()
+    }
+
+    /// The value of `[name=x]` or `[name=(x, y)]` as a list.
+    pub fn list(&self, name: &'src str) -> Option<Vec<&'src str>> {
+        match self.get(name)? {
+            ExtAttrValue::Value(v) => Some(vec![v.clone()]),
+            ExtAttrValue::List(l) => Some(l.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn exposure(&self) -> Option<Exposure<'src>> {
+        match self.get("Exposed")? {
+            ExtAttrValue::Wildcard => Some(Exposure::All),
+            _ => self.list("Exposed").map(Exposure::Globals),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Exposure<'src> {
     All,
@@ -123,7 +152,7 @@ pub enum MemberKind<'src> {
 #[derive(Clone, Debug)]
 pub struct Member<'src> {
     pub kind: MemberKind<'src>,
-    pub ext: Vec<ExtAttr<'src>>,
+    pub ext: ExtAttrs<'src>,
     /// The member's effective exposure, if it narrows the containing
     /// definition's (from the member itself, a partial or a mixin).
     pub exposure: Option<Exposure<'src>>,
@@ -133,14 +162,14 @@ pub struct Member<'src> {
 pub struct Interface<'src> {
     pub name: &'src str,
     pub parent: Option<&'src str>,
-    pub ext: Vec<ExtAttr<'src>>,
+    pub ext: ExtAttrs<'src>,
     pub members: Vec<Member<'src>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Namespace<'src> {
     pub name: &'src str,
-    pub ext: Vec<ExtAttr<'src>>,
+    pub ext: ExtAttrs<'src>,
     pub members: Vec<Member<'src>>,
 }
 

@@ -2,7 +2,10 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Parser;
-use webidl_wit::Source;
+use webidl_wit::{
+    diagnostics::DiagnosticsBuilder,
+    parse::{self, Source},
+};
 
 /// Generate WIT for the web platform from WebIDL.
 #[derive(Parser)]
@@ -54,7 +57,7 @@ fn main() -> Result<()> {
     }
 
     let mut diagnostics = DiagnosticsBuilder::new();
-    let mut defs = parse::webidl2ir(sources, &mut diagnostics);
+    let mut defs = parse::webidl2ir(&sources, &mut diagnostics);
 
     Ok(())
 }
