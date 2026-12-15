@@ -23,6 +23,10 @@ pub struct Source {
     pub text: String,
 }
 
+/// Parses WebIDL source and converts it to our IR. This gives us a simplified
+/// structure that avoids a lot of WebIDL weirdness, e.g. partial interfaces,
+/// and should make it easier in the future to switch to a new WebIDL parser if
+/// necessary.
 pub fn webidl2ir<'src>(
     sources: &'src [Source],
     diagnostics: &mut DiagnosticsBuilder,
