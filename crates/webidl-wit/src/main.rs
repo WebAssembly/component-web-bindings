@@ -58,6 +58,7 @@ fn main() -> Result<()> {
 
     let mut diagnostics = DiagnosticsBuilder::new();
     let mut defs = parse::webidl2ir(&sources, &mut diagnostics);
+    // TODO: Ryan's code has something about DOMException here, why?
 
     Ok(())
 }
