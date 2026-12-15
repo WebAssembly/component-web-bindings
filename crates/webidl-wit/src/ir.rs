@@ -42,27 +42,30 @@ pub struct ExtAttr<'src> {
 
 #[derive(Clone, Debug)]
 pub enum ExtAttrValue<'src> {
+    /// No value, as distinct from "attribute not present"
     None,
+    /// e.g. `[Exposed=*]`
     Wildcard,
+    /// e.g. `[PutForwards=value]`
     Value(&'src str),
+    /// e.g. `[Global=(Window,Worker)]`
     List(Vec<&'src str>),
-    Args,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct ExtAttrs<'src>(pub Vec<ExtAttr<'src>>);
 
 impl<'src> ExtAttrs<'src> {
-    pub fn get(&self, name: &'src str) -> Option<&ExtAttrValue<'src>> {
+    pub fn get(&self, name: &str) -> Option<&ExtAttrValue<'src>> {
         self.0.iter().find(|a| a.name == name).map(|a| &a.value)
     }
 
-    pub fn has(&self, name: &'src str) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
     /// The value of `[name=x]` or `[name=(x, y)]` as a list.
-    pub fn list(&self, name: &'src str) -> Option<Vec<&'src str>> {
+    pub fn list(&self, name: &str) -> Option<Vec<&'src str>> {
         match self.get(name)? {
             ExtAttrValue::Value(v) => Some(vec![v.clone()]),
             ExtAttrValue::List(l) => Some(l.clone()),
@@ -70,18 +73,35 @@ impl<'src> ExtAttrs<'src> {
         }
     }
 
-    pub fn exposure(&self) -> Option<Exposure<'src>> {
-        match self.get("Exposed")? {
-            ExtAttrValue::Wildcard => Some(Exposure::All),
-            _ => self.list("Exposed").map(Exposure::Globals),
+    /// Gets an [Exposure] from the `[Exposed]` extended attribute, if any.
+    pub fn exposure(&self) -> Exposure<'src> {
+        match self.get("Exposed") {
+            Some(ExtAttrValue::Wildcard) => Exposure::All,
+            Some(_) => Exposure::Globals(self.list("Exposed").unwrap()),
+            None => Exposure::None,
         }
     }
 }
 
+/// Records the value of the [Exposed] extended attribute on a per-interface or
+/// per-member basis. (Members that came from partial interfaces etc. can have
+/// a different [Exposed] from their interface, which means it can't really be
+/// tracked by the extended attributes alone.)
 #[derive(Clone, Debug, PartialEq)]
 pub enum Exposure<'src> {
     All,
     Globals(Vec<&'src str>),
+    None,
+}
+
+impl<'src> Exposure<'src> {
+    pub fn exposed(&self, global_names: &[&str]) -> bool {
+        match self {
+            Self::All => true,
+            Self::Globals(names) => names.iter().any(|n| global_names.contains(n)),
+            Self::None => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -153,9 +173,9 @@ pub enum MemberKind<'src> {
 pub struct Member<'src> {
     pub kind: MemberKind<'src>,
     pub ext: ExtAttrs<'src>,
-    /// The member's effective exposure, if it narrows the containing
-    /// definition's (from the member itself, a partial or a mixin).
-    pub exposure: Option<Exposure<'src>>,
+    /// The member's own exposure, which can be narrower than that of its
+    /// interface.
+    pub exposure: Exposure<'src>,
 }
 
 #[derive(Clone, Debug)]
@@ -164,6 +184,12 @@ pub struct Interface<'src> {
     pub parent: Option<&'src str>,
     pub ext: ExtAttrs<'src>,
     pub members: Vec<Member<'src>>,
+}
+
+impl<'src> Interface<'src> {
+    pub fn exposed(&self, global_names: &[&str]) -> bool {
+        self.ext.exposure().exposed(&global_names)
+    }
 }
 
 #[derive(Clone, Debug)]

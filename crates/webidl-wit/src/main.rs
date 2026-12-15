@@ -7,7 +7,7 @@ use std::{
 use anyhow::Result;
 use clap::Parser;
 use webidl_wit::{
-    diagnostics::DiagnosticsBuilder,
+    diagnostics::{DiagnosticsBuilder, Severity},
     ir2wit,
     webidl2ir::{self, Source},
     wit2disk,
@@ -25,6 +25,9 @@ struct Args {
     /// Where to write the WIT. Defaults to stdout.
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Print all diagnostics.
+    #[arg(short, long)]
+    verbose: bool,
 }
 
 fn main() -> Result<()> {
@@ -65,7 +68,18 @@ fn main() -> Result<()> {
     let mut diagnostics = DiagnosticsBuilder::new();
     let defs = webidl2ir::parse(&sources, &mut diagnostics);
     // TODO: Ryan's code has something about DOMException here, why?
-    let package = ir2wit::generate(&defs);
+    let package = ir2wit::generate(&defs, &args.global, &mut diagnostics);
+
+    for d in diagnostics.collect().iter() {
+        if args.verbose || d.severity == Severity::Error {
+            eprintln!("{d}")
+        }
+    }
+    if package.is_none() {
+        // TODO: Error code
+        return Ok(());
+    }
+    let package = package.unwrap();
 
     // Emit WIT to disk
     let mut out: Box<dyn Write> = match args.output {

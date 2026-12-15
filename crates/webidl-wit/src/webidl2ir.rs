@@ -90,7 +90,7 @@ impl<'src> Builder<'src> {
                         name: d.identifier.0,
                         parent: d.inheritance.map(|i| i.identifier.0),
                         ext: ext_attrs(&d.attributes),
-                        members: interface_members(&d.members.body, None),
+                        members: interface_members(&d.members.body, Exposure::None),
                     },
                     diagnostics,
                 );
@@ -103,7 +103,7 @@ impl<'src> Builder<'src> {
                         name: d.identifier.0,
                         parent: d.inheritance.map(|i| i.identifier.0),
                         ext: ext_attrs(&d.attributes),
-                        members: interface_members(&d.members.body, None),
+                        members: interface_members(&d.members.body, Exposure::None),
                     },
                     diagnostics,
                 );
@@ -134,7 +134,7 @@ impl<'src> Builder<'src> {
                     Namespace {
                         name: d.identifier.0,
                         ext: ext_attrs(&d.attributes),
-                        members: namespace_members(&d.members.body, None),
+                        members: namespace_members(&d.members.body, Exposure::None),
                     },
                     diagnostics,
                 );
@@ -224,10 +224,15 @@ fn insert<'src, T>(
 fn member<'src>(
     kind: MemberKind<'src>,
     attributes: &Option<ExtendedAttributeList<'src>>,
-    container: &Option<Exposure<'src>>,
+    container: &Exposure<'src>,
 ) -> Member<'src> {
+    // If the member has its own `[Exposed]` attribute, use that, otherwise
+    // inherit the exposure from the container.
     let ext = ext_attrs(attributes);
-    let exposure = ext.exposure().or_else(|| container.clone());
+    let exposure: Exposure<'_> = match ext.exposure() {
+        Exposure::None => container.clone(),
+        e => e,
+    };
     Member {
         kind,
         ext,
@@ -237,7 +242,7 @@ fn member<'src>(
 
 fn interface_members<'src>(
     members: &[InterfaceMember<'src>],
-    exposure: Option<Exposure<'src>>,
+    exposure: Exposure<'src>,
 ) -> Vec<Member<'src>> {
     members
         .iter()
@@ -338,7 +343,7 @@ fn interface_members<'src>(
 
 fn mixin_members<'src>(
     members: &[MixinMember<'src>],
-    exposure: Option<Exposure<'src>>,
+    exposure: Exposure<'src>,
 ) -> Vec<Member<'src>> {
     members
         .iter()
@@ -374,7 +379,7 @@ fn mixin_members<'src>(
 
 fn namespace_members<'src>(
     members: &[NamespaceMember<'src>],
-    exposure: Option<Exposure<'src>>,
+    exposure: Exposure<'src>,
 ) -> Vec<Member<'src>> {
     members
         .iter()
@@ -479,10 +484,9 @@ fn ext_attrs<'src>(list: &Option<ExtendedAttributeList<'src>>) -> ExtAttrs<'src>
             .list
             .iter()
             .map(|a| match a {
-                weedle::attribute::ExtendedAttribute::ArgList(a) => ExtAttr {
-                    name: a.identifier.0,
-                    value: ExtAttrValue::Args,
-                },
+                weedle::attribute::ExtendedAttribute::ArgList(a) => {
+                    unreachable!("modern WebIDL does not use arg lists in extended attributes")
+                }
                 weedle::attribute::ExtendedAttribute::NamedArgList(a) => ExtAttr {
                     name: a.lhs_identifier.0,
                     value: ExtAttrValue::Value(a.rhs_identifier.0),
