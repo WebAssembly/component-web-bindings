@@ -1,10 +1,16 @@
-use std::path::PathBuf;
+use std::{
+    fs::File,
+    io::{self, BufWriter, Write},
+    path::PathBuf,
+};
 
 use anyhow::Result;
 use clap::Parser;
 use webidl_wit::{
     diagnostics::DiagnosticsBuilder,
-    parse::{self, Source},
+    ir2wit,
+    webidl2ir::{self, Source},
+    wit2disk,
 };
 
 /// Generate WIT for the web platform from WebIDL.
@@ -42,7 +48,6 @@ fn main() -> Result<()> {
         }
     }
     paths.sort();
-
     let mut sources = Vec::new();
     sources.push(Source {
         name: "prelude.webidl".into(),
@@ -56,9 +61,22 @@ fn main() -> Result<()> {
         });
     }
 
+    // Generate WIT and report errors
     let mut diagnostics = DiagnosticsBuilder::new();
-    let mut defs = parse::webidl2ir(&sources, &mut diagnostics);
+    let defs = webidl2ir::parse(&sources, &mut diagnostics);
     // TODO: Ryan's code has something about DOMException here, why?
+    let package = ir2wit::generate(&defs);
+
+    // Emit WIT to disk
+    let mut out: Box<dyn Write> = match args.output {
+        Some(path) => {
+            let f = File::create(path)?;
+            Box::new(BufWriter::new(f))
+        }
+        None => Box::new(io::stdout().lock()),
+    };
+    wit2disk::emit(&mut out, &package)?;
+    out.flush()?;
 
     Ok(())
 }

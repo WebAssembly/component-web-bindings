@@ -1,4 +1,6 @@
 pub mod diagnostics;
 pub mod ir;
-pub mod parse;
+pub mod ir2wit;
+pub mod webidl2ir;
 pub mod wit;
+pub mod wit2disk;

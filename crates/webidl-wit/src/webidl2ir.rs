@@ -27,10 +27,7 @@ pub struct Source {
 /// structure that avoids a lot of WebIDL weirdness, e.g. partial interfaces,
 /// and should make it easier in the future to switch to a new WebIDL parser if
 /// necessary.
-pub fn webidl2ir<'src>(
-    sources: &'src [Source],
-    diagnostics: &mut DiagnosticsBuilder,
-) -> Defs<'src> {
+pub fn parse<'src>(sources: &'src [Source], diagnostics: &mut DiagnosticsBuilder) -> Defs<'src> {
     let mut b = Builder::default();
     for source in sources {
         match weedle::parse(&source.text) {
