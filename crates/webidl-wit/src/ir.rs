@@ -67,7 +67,7 @@ impl<'src> ExtAttrs<'src> {
     /// The value of `[name=x]` or `[name=(x, y)]` as a list.
     pub fn list(&self, name: &str) -> Option<Vec<&'src str>> {
         match self.get(name)? {
-            ExtAttrValue::Value(v) => Some(vec![v.clone()]),
+            ExtAttrValue::Value(v) => Some(vec![v]),
             ExtAttrValue::List(l) => Some(l.clone()),
             _ => None,
         }

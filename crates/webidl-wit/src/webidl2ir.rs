@@ -484,7 +484,7 @@ fn ext_attrs<'src>(list: &Option<ExtendedAttributeList<'src>>) -> ExtAttrs<'src>
             .list
             .iter()
             .map(|a| match a {
-                weedle::attribute::ExtendedAttribute::ArgList(a) => {
+                weedle::attribute::ExtendedAttribute::ArgList(_) => {
                     unreachable!("modern WebIDL does not use arg lists in extended attributes")
                 }
                 weedle::attribute::ExtendedAttribute::NamedArgList(a) => ExtAttr {
