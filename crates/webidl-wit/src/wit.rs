@@ -29,6 +29,24 @@ pub struct FuncAnnotations {
     pub set: bool,
 }
 
+impl FuncAnnotations {
+    pub fn getter(static_: bool) -> FuncAnnotations {
+        FuncAnnotations {
+            get: true,
+            static_,
+            ..Default::default()
+        }
+    }
+
+    pub fn setter(static_: bool) -> FuncAnnotations {
+        FuncAnnotations {
+            set: true,
+            static_,
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Func {
     pub name: String,
@@ -40,7 +58,38 @@ pub struct Func {
 }
 
 #[derive(Clone, Debug)]
-pub enum TypeDef {}
+pub enum TypeDef {
+    Resource(Resource),
+    Record {
+        name: String,
+        fields: Vec<(String, Type)>,
+        docs: Vec<String>,
+    },
+    Enum {
+        name: String,
+        cases: Vec<String>,
+        docs: Vec<String>,
+    },
+    Alias {
+        name: String,
+        ty: Type,
+        docs: Vec<String>,
+    },
+    Union {
+        name: String,
+        cases: Vec<(String, Type)>,
+        docs: Vec<String>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Resource {
+    pub name: String,
+    pub external_id: Option<String>,
+    pub parent: Option<String>,
+    pub members: Vec<Func>,
+    pub docs: Vec<String>,
+}
 
 /// ```wit
 /// use types.{errno as my-errno, size}

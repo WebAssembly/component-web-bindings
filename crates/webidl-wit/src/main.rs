@@ -70,7 +70,8 @@ fn main() -> Result<()> {
     // TODO: Ryan's code has something about DOMException here, why?
     let package = ir2wit::generate(&defs, &args.global, &mut diagnostics);
 
-    for d in diagnostics.collect().iter() {
+    let diags = diagnostics.collect();
+    for d in diags.iter() {
         if args.verbose || d.severity == Severity::Error {
             eprintln!("{d}")
         }
