@@ -4,7 +4,7 @@ use std::{collections::HashSet, fmt};
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
-    ir::{Defs, MemberKind, Type},
+    ir::{Defs, Member, MemberKind, Type},
     ir2wit::names::Case,
     wit,
 };
@@ -96,81 +96,111 @@ impl<'a> Generator<'a> {
             self.exposed_interfaces.insert(interface.name);
         }
 
-        // TODO: Check that we have an `Error` resource type
+        // TODO: Check that we have an `Error` resource type (or don't because we write our own prelude obviously)
 
         // Each exposed WebIDL interface becomes a component model resource type.
         for interface_name in self.exposed_interfaces.iter() {
             let interface = &defs.interfaces[interface_name];
-            let mut wit_funcs: Vec<wit::Func> = Vec::new();
-            for member in interface.members.iter() {
-                match &member.kind {
-                    // Attributes map to component getters (and setters, depending on readonly).
-                    MemberKind::Attribute {
-                        name,
-                        ty,
-                        readonly,
-                        is_static,
-                        stringifier,
-                    } => {
-                        let wit_name = names::identifier_to_name(*name, Case::Camel);
-                        let wit_type = match self.type_to_wit(ty, Pos::Result) {
+            let wit_name = names::identifier_to_name(interface.name, Case::Pascal);
+            let wit_resource_funcs = self.members(interface.name, &interface.members, diagnostics);
+            wit_global_interface
+                .types
+                .push(wit::TypeDef::Resource(wit::Resource {
+                    name: wit_name.label,
+                    external_id: wit_name.external_id,
+                    parent: None, // TODO(subtyping)
+                    members: wit_resource_funcs,
+                    docs: Vec::new(),
+                }));
+        }
+
+        let mut final_interfaces: Vec<wit::Interface> = Vec::new();
+        final_interfaces.push(wit_global_interface);
+
+        Some(wit::Package {
+            name: "wasm:js".into(),
+            interfaces: final_interfaces,
+        })
+    }
+
+    // Return the WIT functions for a given interface or namespace.
+    fn members(
+        &self,
+        owner: &str,
+        members: &[Member],
+        diagnostics: &mut DiagnosticsBuilder,
+    ) -> Vec<wit::Func> {
+        let mut wit_funcs: Vec<wit::Func> = Vec::new();
+        for m in members.iter() {
+            let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
+            if m.ext.has("LegacyUnforgeable") {
+                diagnostics.warning(
+                    "unforgeable",
+                    &item,
+                    "[LegacyUnforgeable] members aren't on the prototype",
+                );
+            }
+            match &m.kind {
+                // Attributes map to component getters (and setters, depending on readonly).
+                MemberKind::Attribute {
+                    name,
+                    ty,
+                    readonly,
+                    is_static,
+                    stringifier,
+                } => {
+                    let wit_name = names::identifier_to_name(*name, Case::Camel);
+                    let wit_type_result = match self.type_to_wit(ty, Pos::Result) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            diagnostics.dropped(e.kind(), item, e.to_string());
+                            continue;
+                        }
+                    };
+                    wit_funcs.push(wit::Func {
+                        name: wit_name.label.clone(),
+                        external_id: wit_name.external_id.clone(),
+                        annotations: wit::FuncAnnotations::getter(*is_static),
+                        params: Vec::new(),
+                        result: Some(wit_type_result.clone()),
+                        docs: "".into(), // TODO(docs)
+                    });
+                    if !readonly {
+                        let wit_type_param = match self.type_to_wit(ty, Pos::Param) {
                             Ok(t) => t,
                             Err(e) => {
-                                diagnostics.dropped(
-                                    e.kind(),
-                                    format!("{}.{}", interface_name, name),
-                                    e.to_string(),
-                                );
+                                diagnostics.dropped(e.kind(), item, e.to_string());
                                 continue;
                             }
                         };
                         wit_funcs.push(wit::Func {
-                            name: wit_name.label.clone(),
-                            external_id: wit_name.external_id.clone(),
-                            annotations: wit::FuncAnnotations::getter(*is_static),
-                            params: Vec::new(),
-                            result: Some(wit_type.clone()),
+                            name: wit_name.label,
+                            external_id: wit_name.external_id,
+                            annotations: wit::FuncAnnotations::setter(*is_static),
+                            params: vec![("value".into(), wit_type_param)],
+                            result: Some(wit::Type::Result(None, self.error_type())),
                             docs: "".into(), // TODO(docs)
-                        });
-                        if !readonly {
-                            wit_funcs.push(wit::Func {
-                                name: wit_name.label,
-                                external_id: wit_name.external_id,
-                                annotations: wit::FuncAnnotations::setter(*is_static),
-                                params: vec![("value".into(), wit_type)],
-                                result: Some(wit::Type::Result(None, self.error_type())),
-                                docs: "".into(), // TODO(docs)
-                            })
-                        }
+                        })
                     }
-                    _ => todo!(),
-                }
-            }
-            wit_global_interface
-                .types
-                .push(wit::TypeDef::Resource(wit::Resource {
-                    name: interface.name.into(),
-                    external_id: todo!(),
-                    parent: todo!(),
-                    members: todo!(),
-                    docs: todo!(),
-                }));
-        }
 
-        Some(wit::Package {
-            name: "wasm:js".into(),
-            interfaces: vec![],
-        })
+                    // If `stringifier` is present, then this attribute
+                    // will be used for the toString value, which we don't
+                    // really care about except to generate a to-string
+                    // method.
+                    if *stringifier {
+                        wit_funcs.push(to_string())
+                    }
+                }
+                _ => {} // TODO
+            }
+        }
+        wit_funcs
     }
 
     fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
-        self.type_to_wit_rec(t, pos)
-    }
-
-    fn type_to_wit_rec(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
         Ok(match t {
-            Type::Any => todo!(),
-            Type::Undefined => return Err(Unsupported::Undefined),
+            Type::Any => return self.js_value_type(pos),
+            Type::Undefined => return Err(Unsupported::Unsupported("undefined".into())),
             Type::Boolean => wit::Type::Bool,
             Type::Byte => wit::Type::S8,
             Type::Octet => wit::Type::U8,
@@ -183,21 +213,30 @@ impl<'a> Generator<'a> {
             Type::Double => wit::Type::F64,
             Type::BigInt => wit::Type::S64,
             Type::DOMString | Type::USVString | Type::ByteString => wit::Type::String,
-            Type::Object => todo!(),
-            Type::Symbol => todo!(),
-            Type::Sequence(_) => todo!(),
-            Type::FrozenArray(_) => todo!(),
-            Type::ObservableArray(_) => todo!(),
-            Type::AsyncSequence(_) => todo!(),
-            Type::Record(_, _) => todo!(),
-            Type::Promise(_) => todo!(),
-            Type::Union(_) => todo!(),
-            Type::Nullable(_) => todo!(),
+            Type::Object => return self.object_type(pos),
+            Type::Symbol => return Err(Unsupported::Unknown("Symbol".into())),
+            Type::Sequence(t) | Type::FrozenArray(t) | Type::ObservableArray(t) => {
+                list_type(self.type_to_wit(t, pos)?)
+            }
+            Type::AsyncSequence(_) => {
+                return Err(Unsupported::Unsupported("async_sequence".into()));
+            }
+            Type::Record(k, v) => match pos {
+                Pos::Param => return Err(Unsupported::UnsupportedAsParam("record<K, V>".into())),
+                Pos::Result => wit::Type::Map(
+                    Box::new(self.type_to_wit(k, pos)?),
+                    Box::new(self.type_to_wit(v, pos)?),
+                ),
+            },
+            Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
+            Type::Union(types) => self.inline_union_type(types, pos)?,
+            Type::Nullable(t) => option_type(self.type_to_wit(t, pos)?),
             Type::Named(n) => self.named_type(n, pos)?,
         })
     }
 
     fn named_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
+        // Early-out with several well-known named WebIDL types
         match ident {
             // Typed arrays map to component numeric lists
             "Int8Array" => return Ok(list_type(wit::Type::S8)),
@@ -220,13 +259,54 @@ impl<'a> Generator<'a> {
             // improve the ergonomics of those APIs.
             "BufferSource" | "ArrayBufferView" | "AllowSharedBufferSource" => match pos {
                 Pos::Param => return Ok(list_type(wit::Type::U8)),
-                Pos::Result => return Err(Unsupported::BufferResult(ident.into())),
+                Pos::Result => return Err(Unsupported::UnsupportedAsResult(ident.into())),
             },
+
+            // It's not possible to satisfy a lowered Uint8ClampedArray param
+            // because no component type maps to it, but a Uint8ClampedArray
+            // result maps to list<u8> just fine. Ditto for Float16Array with
+            // list<f32>.
+            "Uint8ClampedArray" => match pos {
+                Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
+                Pos::Result => return Ok(list_type(wit::Type::U8)),
+            },
+            "Float16Array" => match pos {
+                Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
+                Pos::Result => return Ok(list_type(wit::Type::F32)),
+            },
+
+            "WindowProxy" => return self.named_type("Window", pos),
+
+            _ => {}
         }
+
+        // Names that correspond to WebIDL interfaces are mapped to WIT as
+        // resource types, which are represented in params as borrow<foo>.
+        if let Some(r) = self.exposed_interfaces.get(ident) {
+            return Ok(match pos {
+                Pos::Param => wit::Type::Borrow((*r).into()),
+                Pos::Result => wit::Type::Defined((*r).into()),
+            });
+        }
+
+        Err(Unsupported::Unknown(ident.into()))
+    }
+
+    fn js_value_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
+        self.named_type("js-value", pos)
+    }
+
+    fn object_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
+        self.named_type("object", pos)
     }
 
     fn error_type(&self) -> Option<Box<wit::Type>> {
         Some(Box::new(wit::Type::Defined("error".into())))
+    }
+
+    fn inline_union_type(&self, types: &Vec<Type>, pos: Pos) -> Result<wit::Type, Unsupported> {
+        // TODO: Produce and register a wit::TypeDef::Union
+        Ok(wit::Type::Defined("some union idk".into()))
     }
 }
 
@@ -240,19 +320,38 @@ fn list_type(elem: wit::Type) -> wit::Type {
     wit::Type::List(Box::new(elem))
 }
 
+fn option_type(inner: wit::Type) -> wit::Type {
+    wit::Type::Option(Box::new(inner))
+}
+
+fn to_string() -> wit::Func {
+    wit::Func {
+        name: "to-string".into(),
+        external_id: None,
+        annotations: wit::FuncAnnotations::method(),
+        params: Vec::new(),
+        result: Some(wit::Type::String),
+        docs: "".into(), // TODO(docs)
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Unsupported {
-    // Undefined alone has no representation in the component model.
-    Undefined,
-    // Buffer-y typedefs like BufferSource cannot be sensibly returned to JS (yet?).
-    BufferResult(String),
+    // Unknown type name.
+    Unknown(String),
+    // Type is recognized but not yet supported.
+    Unsupported(String),
+    UnsupportedAsParam(String),
+    UnsupportedAsResult(String),
 }
 
 impl Unsupported {
     fn kind(&self) -> &'static str {
         match self {
-            Unsupported::Undefined => "undefined",
-            Unsupported::BufferResult(_) => "buffer",
+            Unsupported::Unknown(_) => "unknown",
+            Unsupported::Unsupported(_) => "unsupported",
+            Unsupported::UnsupportedAsParam(_) => "unsupported-param",
+            Unsupported::UnsupportedAsResult(_) => "unsupported-result",
         }
     }
 }
@@ -260,9 +359,13 @@ impl Unsupported {
 impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Unsupported::Undefined => write!(f, "`undefined` is not supported on its own"),
-            Unsupported::BufferResult(n) => {
-                write!(f, "`{n}` must be returned as a resource type")
+            Unsupported::Unknown(n) => write!(f, "unknown type `{n}`"),
+            Unsupported::Unsupported(n) => write!(f, "type `{n}` is not supported yet"),
+            Unsupported::UnsupportedAsParam(n) => {
+                write!(f, "`{n}` is not supported as a param")
+            }
+            Unsupported::UnsupportedAsResult(n) => {
+                write!(f, "`{n}` is not supported as a result")
             }
         }
     }

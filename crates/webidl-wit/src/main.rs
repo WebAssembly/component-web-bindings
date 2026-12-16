@@ -85,6 +85,9 @@ fn main() -> Result<()> {
     // Emit WIT to disk
     let mut out: Box<dyn Write> = match args.output {
         Some(path) => {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
             let f = File::create(path)?;
             Box::new(BufWriter::new(f))
         }

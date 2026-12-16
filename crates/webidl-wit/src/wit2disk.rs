@@ -25,6 +25,9 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
                 wit::TypeDef::Union { name, cases, docs } => todo!(),
             }
         }
+        for f in i.funcs.iter() {
+            emit_func(w, f)?;
+        }
         writeln!(w, "}}")?;
     }
     writeln!(w)?;
@@ -56,7 +59,7 @@ fn emit_func(w: &mut impl Write, f: &wit::Func) -> Result<()> {
     }
     write!(w, ")")?;
     if let Some(result) = &f.result {
-        write!(w, " -> ");
+        write!(w, " -> ")?;
         emit_type(w, result)?;
     }
     writeln!(w, ";")?;

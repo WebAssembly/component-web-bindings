@@ -178,6 +178,17 @@ pub struct Member<'src> {
     pub exposure: Exposure<'src>,
 }
 
+impl<'src> Member<'src> {
+    pub fn name(&self) -> Option<&'src str> {
+        match &self.kind {
+            MemberKind::Const { name, .. } => Some(name),
+            MemberKind::Attribute { name, .. } => Some(name),
+            MemberKind::Operation { name, .. } => *name,
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Interface<'src> {
     pub name: &'src str,

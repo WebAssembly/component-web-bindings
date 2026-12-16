@@ -30,6 +30,13 @@ pub struct FuncAnnotations {
 }
 
 impl FuncAnnotations {
+    pub fn method() -> FuncAnnotations {
+        FuncAnnotations {
+            method: true,
+            ..Default::default()
+        }
+    }
+
     pub fn getter(static_: bool) -> FuncAnnotations {
         FuncAnnotations {
             get: true,
@@ -77,9 +84,16 @@ pub enum TypeDef {
     },
     Union {
         name: String,
-        cases: Vec<(String, Type)>,
+        cases: Vec<UnionCase>,
         docs: Vec<String>,
     },
+}
+
+#[derive(Clone, Debug)]
+pub struct UnionCase {
+    name: String,
+    ty: Type,
+    docs: String,
 }
 
 #[derive(Clone, Debug)]
