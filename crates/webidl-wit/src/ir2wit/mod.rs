@@ -1,6 +1,6 @@
 pub mod names;
 
-use std::{collections::HashSet, fmt};
+use std::{collections::BTreeSet, fmt};
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
@@ -19,13 +19,13 @@ pub fn generate(
 }
 
 struct Generator<'a> {
-    exposed_interfaces: HashSet<&'a str>,
+    exposed_interfaces: BTreeSet<&'a str>,
 }
 
 impl<'a> Generator<'a> {
     pub fn new() -> Generator<'a> {
         Generator {
-            exposed_interfaces: HashSet::new(),
+            exposed_interfaces: BTreeSet::new(),
         }
     }
 
