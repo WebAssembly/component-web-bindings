@@ -12,17 +12,29 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
         for t in i.types.iter() {
             match t {
                 wit::TypeDef::Resource(resource) => {
-                    writeln!(w, "  resource {} {{", resource.name)?;
-                    for f in resource.members.iter() {
-                        write!(w, "    ")?;
-                        emit_func(w, f)?;
+                    if resource.members.len() == 0 {
+                        writeln!(w, "  resource {} {{}}", resource.name)?;
+                    } else {
+                        writeln!(w, "  resource {} {{", resource.name)?;
+                        for f in resource.members.iter() {
+                            write!(w, "    ")?;
+                            emit_func(w, f)?;
+                        }
+                        writeln!(w, "  }}")?;
                     }
-                    writeln!(w, "  }}")?;
                 }
                 wit::TypeDef::Record { name, fields, docs } => todo!(),
                 wit::TypeDef::Enum { name, cases, docs } => todo!(),
                 wit::TypeDef::Alias { name, ty, docs } => todo!(),
-                wit::TypeDef::Union { name, cases, docs } => todo!(),
+                wit::TypeDef::Union { name, cases, docs } => {
+                    writeln!(w, "  union {} {{", name)?;
+                    for case in cases.iter() {
+                        write!(w, "    {}(", case.name)?;
+                        emit_type(w, &case.ty)?;
+                        writeln!(w, "),")?;
+                    }
+                    writeln!(w, "  }}")?;
+                }
             }
         }
         for f in i.funcs.iter() {

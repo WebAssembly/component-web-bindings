@@ -1,6 +1,6 @@
 pub mod names;
 
-use std::{collections::BTreeSet, fmt};
+use std::{cell::RefCell, collections::BTreeSet, fmt};
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
@@ -20,12 +20,14 @@ pub fn generate(
 
 struct Generator<'a> {
     exposed_interfaces: BTreeSet<&'a str>,
+    defined_types: RefCell<Vec<wit::TypeDef>>,
 }
 
 impl<'a> Generator<'a> {
     pub fn new() -> Generator<'a> {
         Generator {
             exposed_interfaces: BTreeSet::new(),
+            defined_types: Vec::new().into(),
         }
     }
 
@@ -114,6 +116,14 @@ impl<'a> Generator<'a> {
                 }));
         }
 
+        // Pull in any types that were defined while generating.
+        wit_global_interface
+            .types
+            .append(self.defined_types.get_mut());
+        wit_global_interface
+            .types
+            .sort_by(|a, b| a.name().cmp(b.name()));
+
         let mut final_interfaces: Vec<wit::Interface> = Vec::new();
         final_interfaces.push(wit_global_interface);
 
@@ -188,7 +198,7 @@ impl<'a> Generator<'a> {
                     // really care about except to generate a to-string
                     // method.
                     if *stringifier {
-                        wit_funcs.push(to_string())
+                        wit_funcs.push(to_string_func())
                     }
                 }
                 _ => {} // TODO
@@ -283,9 +293,10 @@ impl<'a> Generator<'a> {
         // Names that correspond to WebIDL interfaces are mapped to WIT as
         // resource types, which are represented in params as borrow<foo>.
         if let Some(r) = self.exposed_interfaces.get(ident) {
+            let name = names::identifier_to_label(*r);
             return Ok(match pos {
-                Pos::Param => wit::Type::Borrow((*r).into()),
-                Pos::Result => wit::Type::Defined((*r).into()),
+                Pos::Param => wit::Type::Borrow(name),
+                Pos::Result => wit::Type::Defined(name),
             });
         }
 
@@ -304,9 +315,90 @@ impl<'a> Generator<'a> {
         Some(Box::new(wit::Type::Defined("error".into())))
     }
 
+    // Inline unions need to synthesize a WIT union type definition and then
+    // refer to it by name.
     fn inline_union_type(&self, types: &Vec<Type>, pos: Pos) -> Result<wit::Type, Unsupported> {
-        // TODO: Produce and register a wit::TypeDef::Union
-        Ok(wit::Type::Defined("some union idk".into()))
+        // Flatten WebIDL types to a single list and extract nullability.
+        let (flattened_types, nullable) = self.flatten_union(types);
+
+        // Convert flattened WebIDL types to WIT types and deduplicate them.
+        let mut unique_wit_types: Vec<wit::Type> = Vec::new();
+        for ft in flattened_types.iter() {
+            let wit_type = self.type_to_wit(*ft, pos)?;
+            if !unique_wit_types.contains(&wit_type) {
+                unique_wit_types.push(wit_type);
+            }
+        }
+        assert!(unique_wit_types.len() > 0);
+
+        // If we ended up with only a single WIT type, just use that instead of
+        // generating a union with one case. (Handles `DOMString or USVString`
+        // for example.)
+        if unique_wit_types.len() == 1 {
+            return Ok(unique_wit_types[0].clone());
+        }
+
+        // TODO: Check distinguishable kinds and reject unions that don't work
+
+        // Build the union type and register it
+        let case_names: Vec<String> = unique_wit_types
+            .iter()
+            .map(|t| union_case_label(t))
+            .collect();
+        let cases: Vec<wit::UnionCase> = unique_wit_types
+            .iter()
+            .zip(case_names.iter())
+            .map(|(ty, name)| wit::UnionCase {
+                name: name.clone(),
+                ty: ty.clone(),
+                docs: "".into(),
+            })
+            .collect();
+        let union_name = case_names.join("-or-");
+        let union_def = wit::TypeDef::Union {
+            name: union_name.clone(),
+            cases: cases,
+            docs: "".into(),
+        };
+        self.defined_types.borrow_mut().push(union_def);
+        // TODO: Check if a union is already defined with that name, and...use it?
+        // Maybe also check if it's actually the same or just happens to have the same name?
+
+        let union_type = wit::Type::Defined(union_name);
+        Ok(match nullable {
+            true => option_type(union_type),
+            false => union_type,
+        })
+    }
+
+    // TODO: I think this is wrong because it doesn't flatten the contents of nullables,
+    // and probably that kind of thing pushes it to be a more general thing like in the
+    // vibecoded version.
+    fn flatten_union(&self, types: &'a Vec<Type>) -> (Vec<&Type<'a>>, bool) {
+        let mut members: Vec<&Type> = Vec::new();
+        let mut nullable = false;
+        fn flatten_rec<'a>(
+            types: &'a Vec<Type>,
+            members: &mut Vec<&'a Type<'a>>,
+            nullable: &mut bool,
+        ) {
+            for t in types.iter() {
+                match t {
+                    Type::Nullable(t) => {
+                        members.push(t.as_ref());
+                        *nullable = true;
+                    }
+                    Type::Union(types) => {
+                        flatten_rec(types, members, nullable);
+                    }
+                    _ => {
+                        members.push(t);
+                    }
+                }
+            }
+        }
+        flatten_rec(types, &mut members, &mut nullable);
+        (members, nullable)
     }
 }
 
@@ -324,7 +416,7 @@ fn option_type(inner: wit::Type) -> wit::Type {
     wit::Type::Option(Box::new(inner))
 }
 
-fn to_string() -> wit::Func {
+fn to_string_func() -> wit::Func {
     wit::Func {
         name: "to-string".into(),
         external_id: None,
@@ -332,6 +424,28 @@ fn to_string() -> wit::Func {
         params: Vec::new(),
         result: Some(wit::Type::String),
         docs: "".into(), // TODO(docs)
+    }
+}
+
+/// Derives a WIT name from a WIT type for the members of a WebIDL union.
+fn union_case_label(t: &wit::Type) -> String {
+    match t {
+        wit::Type::Bool => "bool".into(),
+        wit::Type::S8 => "s8".into(),
+        wit::Type::U8 => "u8".into(),
+        wit::Type::S16 => "s16".into(),
+        wit::Type::U16 => "u16".into(),
+        wit::Type::S32 => "s32".into(),
+        wit::Type::U32 => "u32".into(),
+        wit::Type::S64 => "s64".into(),
+        wit::Type::U64 => "u64".into(),
+        wit::Type::F32 => "f32".into(),
+        wit::Type::F64 => "f64".into(),
+        wit::Type::String => "string".into(),
+        wit::Type::List(t) => format!("{}-list", union_case_label(t)),
+        wit::Type::Map(k, v) => format!("{}-{}-map", union_case_label(k), union_case_label(v)),
+        wit::Type::Defined(n) | wit::Type::Borrow(n) => names::identifier_to_label(n),
+        wit::Type::Option(_) | wit::Type::Result(..) => unreachable!(),
     }
 }
 

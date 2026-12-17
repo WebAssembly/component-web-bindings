@@ -12,6 +12,9 @@ pub enum Case {
     Pascal,
 }
 
+/// Converts a WebIDL identifier to a valid component model label, and also
+/// returns a suitable external-id if the resulting label does not round-trip
+/// for the given case.
 pub fn identifier_to_name(ident: &str, case: Case) -> Name {
     let label = identifier_to_label(ident);
     let round_trip = match case {
@@ -22,7 +25,8 @@ pub fn identifier_to_name(ident: &str, case: Case) -> Name {
     Name { label, external_id }
 }
 
-fn identifier_to_label(ident: &str) -> String {
+/// Converts a WebIDL identifier to a component model kebab-case name.
+pub fn identifier_to_label(ident: &str) -> String {
     if ident.len() == 0 {
         return "".into();
     }

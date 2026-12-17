@@ -16,6 +16,7 @@ pub enum Type {
     Option(Box<Type>),
     Result(Option<Box<Type>>, Option<Box<Type>>),
     Map(Box<Type>, Box<Type>),
+    /// Used both for named types (records, variants, unions, etc.) and owned resources.
     Defined(String),
     Borrow(String),
 }
@@ -85,15 +86,27 @@ pub enum TypeDef {
     Union {
         name: String,
         cases: Vec<UnionCase>,
-        docs: Vec<String>,
+        docs: String,
     },
+}
+
+impl TypeDef {
+    pub fn name(&self) -> &String {
+        match self {
+            TypeDef::Resource(resource) => &resource.name,
+            TypeDef::Record { name, .. }
+            | TypeDef::Enum { name, .. }
+            | TypeDef::Alias { name, .. }
+            | TypeDef::Union { name, .. } => name,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct UnionCase {
-    name: String,
-    ty: Type,
-    docs: String,
+    pub name: String,
+    pub ty: Type,
+    pub docs: String,
 }
 
 #[derive(Clone, Debug)]
