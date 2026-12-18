@@ -90,9 +90,22 @@ pub fn identifier_to_label(ident: &str) -> String {
         i += 1;
     }
 
+    // Names starting with HTML always split after "HTML", e.g.
+    // HTMLIFrameElement -> [HTML, IF, rame, E, lement].
+    //
+    // Ditto for other common prefixes.
+    const KNOWN_PREFIXES: &[&str] = &["HTML", "CSS", "SVG"];
+    for prefix in KNOWN_PREFIXES {
+        if ident.starts_with(prefix) && fragments[0].len() > prefix.len() {
+            let rest = prefix.len()..fragments[0].end;
+            fragments[0].end = prefix.len();
+            fragments.insert(1, rest);
+        }
+    }
+
     // Uppercase followed by lowercase means camelCase or similar, so we peel
     // one uppercase letter off the end to start the lowercase segment,
-    // e.g. [HTMLF, oo] -> [HTML, Foo] and [B, ar] -> [Bar].
+    // e.g. [HTML, IF, rame, E, lement] -> [HTML, I, Frame, Element].
     let mut i = 0;
     while i + 1 < fragments.len() {
         let (cur, next) = (&fragments[i], &fragments[i + 1]);
@@ -171,6 +184,11 @@ mod tests {
             ("EXT_texture_norm16", "EXT-texture-norm-16"),
             ("GPUOrigin2DDict", "GPU-origin-2D-dict"),
             ("make123DeliciousPizzas", "make-123-delicious-pizzas"),
+            ("HTMLIFrameElement", "HTML-I-frame-element"),
+            ("HTMLBRElement", "HTML-BR-element"),
+            ("HTMLElement", "HTML-element"),
+            ("HTMLCollection", "HTML-collection"),
+            ("HTML", "HTML"),
         ] {
             assert_eq!(identifier_to_label(before), after)
         }
