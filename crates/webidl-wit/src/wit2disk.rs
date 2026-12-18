@@ -23,10 +23,14 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
                         writeln!(w, "  }}")?;
                     }
                 }
-                wit::TypeDef::Record { name, fields, docs } => todo!(),
-                wit::TypeDef::Enum { name, cases, docs } => todo!(),
-                wit::TypeDef::Alias { name, ty, docs } => todo!(),
-                wit::TypeDef::Union { name, cases, docs } => {
+                wit::TypeDef::Record { .. } => todo!(),
+                wit::TypeDef::Enum { .. } => todo!(),
+                wit::TypeDef::Alias { .. } => todo!(),
+                wit::TypeDef::Union {
+                    name,
+                    cases,
+                    docs: _,
+                } => {
                     writeln!(w, "  union {} {{", name)?;
                     for case in cases.iter() {
                         write!(w, "    {}(", case.name)?;
