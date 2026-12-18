@@ -1,14 +1,16 @@
 pub mod names;
 
-use std::{cell::RefCell, collections::BTreeSet, fmt};
+use std::{cell::RefCell, collections::BTreeMap, fmt};
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
-    ir::{Defs, Member, MemberKind, Type},
+    ir::{Defs, Interface, Member, MemberKind, Type},
     ir2wit::names::Case,
     wit,
 };
 
+/// Generates a WIT package given a parsed set of WebIDL definitions and the
+/// global being targeted, e.g. Window or DedicatedWorkerGlobalScope.
 pub fn generate(
     defs: &Defs,
     global: &str,
@@ -18,22 +20,21 @@ pub fn generate(
     g.generate(defs, global, diagnostics)
 }
 
-struct Generator<'a> {
-    exposed_interfaces: BTreeSet<&'a str>,
-    defined_types: RefCell<Vec<wit::TypeDef>>,
+struct Generator {
+    // Types synthesized while generating (e.g. unions). Keys are WIT names.
+    defined_types: RefCell<BTreeMap<String, wit::TypeDef>>,
 }
 
-impl<'a> Generator<'a> {
-    pub fn new() -> Generator<'a> {
+impl Generator {
+    pub fn new() -> Generator {
         Generator {
-            exposed_interfaces: BTreeSet::new(),
-            defined_types: Vec::new().into(),
+            defined_types: BTreeMap::new().into(),
         }
     }
 
     pub fn generate(
         &mut self,
-        defs: &Defs<'a>,
+        defs: &Defs,
         global: &str,
         diagnostics: &mut DiagnosticsBuilder,
     ) -> Option<wit::Package> {
@@ -63,7 +64,10 @@ impl<'a> Generator<'a> {
             return None;
         };
 
-        // TODO: comment
+        // Find all WebIDL interfaces that are exposed on the current global,
+        // and generate resource types for all of them before moving on to
+        // their members.
+        let mut exposed_interfaces: Vec<(names::Name, &Interface)> = Vec::new();
         for (name, interface) in &defs.interfaces {
             // Skip interfaces that are not exposed or not supported
             if !interface.exposed(&global_names) {
@@ -95,34 +99,43 @@ impl<'a> Generator<'a> {
             }
 
             // TODO: Name conflicts? in the end we'll have to exclude one or the other but maybe we just manually exclude things. If it's even a problem.
-            self.exposed_interfaces.insert(interface.name);
+
+            let wit_name = names::identifier_to_name(interface.name, Case::Pascal);
+            self.define_type(
+                wit::TypeDef::Resource(wit::Resource {
+                    name: wit_name.label.clone(),
+                    external_id: wit_name.external_id.clone(),
+                    parent: None, // TODO(subtyping)
+                    members: Vec::new(),
+                    docs: Vec::new(),
+                }),
+                diagnostics,
+            );
+            exposed_interfaces.push((wit_name, interface));
         }
 
         // TODO: Check that we have an `Error` resource type (or don't because we write our own prelude obviously)
 
-        // Each exposed WebIDL interface becomes a component model resource type.
-        for interface_name in self.exposed_interfaces.iter() {
-            let interface = &defs.interfaces[interface_name];
-            let wit_name = names::identifier_to_name(interface.name, Case::Pascal);
+        // Process the members of each interface and add their functions to their WIT types.
+        for (wit_name, interface) in exposed_interfaces.iter() {
             let wit_resource_funcs = self.members(interface.name, &interface.members, diagnostics);
-            wit_global_interface
-                .types
-                .push(wit::TypeDef::Resource(wit::Resource {
-                    name: wit_name.label,
-                    external_id: wit_name.external_id,
-                    parent: None, // TODO(subtyping)
-                    members: wit_resource_funcs,
-                    docs: Vec::new(),
-                }));
+            let Some(wit::TypeDef::Resource(r)) =
+                self.defined_types.get_mut().get_mut(&wit_name.label)
+            else {
+                unreachable!("{} should be a defined resource type", wit_name.label);
+            };
+            r.members = wit_resource_funcs;
         }
 
-        // Pull in any types that were defined while generating.
-        wit_global_interface
-            .types
-            .append(self.defined_types.get_mut());
-        wit_global_interface
-            .types
-            .sort_by(|a, b| a.name().cmp(b.name()));
+        // Sort and transfer all defined types to the wasm:js/global interface.
+        for (_, td) in self.defined_types.borrow().iter() {
+            wit_global_interface.types.push(td.clone());
+        }
+        wit_global_interface.types.sort_by(|a, b| {
+            a.name()
+                .to_ascii_lowercase()
+                .cmp(&b.name().to_ascii_lowercase())
+        });
 
         let mut final_interfaces: Vec<wit::Interface> = Vec::new();
         final_interfaces.push(wit_global_interface);
@@ -160,7 +173,7 @@ impl<'a> Generator<'a> {
                     stringifier,
                 } => {
                     let wit_name = names::identifier_to_name(*name, Case::Camel);
-                    let wit_type_result = match self.type_to_wit(ty, Pos::Result) {
+                    let wit_type_result = match self.type_to_wit(ty, Pos::Result, diagnostics) {
                         Ok(t) => t,
                         Err(e) => {
                             diagnostics.dropped(e.kind(), item, e.to_string());
@@ -176,7 +189,7 @@ impl<'a> Generator<'a> {
                         docs: "".into(), // TODO(docs)
                     });
                     if !readonly {
-                        let wit_type_param = match self.type_to_wit(ty, Pos::Param) {
+                        let wit_type_param = match self.type_to_wit(ty, Pos::Param, diagnostics) {
                             Ok(t) => t,
                             Err(e) => {
                                 diagnostics.dropped(e.kind(), item, e.to_string());
@@ -207,7 +220,12 @@ impl<'a> Generator<'a> {
         wit_funcs
     }
 
-    fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
+    fn type_to_wit(
+        &self,
+        t: &Type,
+        pos: Pos,
+        diagnostics: &mut DiagnosticsBuilder,
+    ) -> Result<wit::Type, Unsupported> {
         Ok(match t {
             Type::Any => return self.js_value_type(pos),
             Type::Undefined => return Err(Unsupported::Unsupported("undefined".into())),
@@ -226,7 +244,7 @@ impl<'a> Generator<'a> {
             Type::Object => return self.object_type(pos),
             Type::Symbol => return Err(Unsupported::Unknown("Symbol".into())),
             Type::Sequence(t) | Type::FrozenArray(t) | Type::ObservableArray(t) => {
-                list_type(self.type_to_wit(t, pos)?)
+                list_type(self.type_to_wit(t, pos, diagnostics)?)
             }
             Type::AsyncSequence(_) => {
                 return Err(Unsupported::Unsupported("async_sequence".into()));
@@ -234,13 +252,13 @@ impl<'a> Generator<'a> {
             Type::Record(k, v) => match pos {
                 Pos::Param => return Err(Unsupported::UnsupportedAsParam("record<K, V>".into())),
                 Pos::Result => wit::Type::Map(
-                    Box::new(self.type_to_wit(k, pos)?),
-                    Box::new(self.type_to_wit(v, pos)?),
+                    Box::new(self.type_to_wit(k, pos, diagnostics)?),
+                    Box::new(self.type_to_wit(v, pos, diagnostics)?),
                 ),
             },
             Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
-            Type::Union(types) => self.inline_union_type(types, pos)?,
-            Type::Nullable(t) => option_type(self.type_to_wit(t, pos)?),
+            Type::Union(types) => self.inline_union_type(types, pos, diagnostics)?,
+            Type::Nullable(t) => option_type(self.type_to_wit(t, pos, diagnostics)?),
             Type::Named(n) => self.named_type(n, pos)?,
         })
     }
@@ -290,14 +308,15 @@ impl<'a> Generator<'a> {
             _ => {}
         }
 
-        // Names that correspond to WebIDL interfaces are mapped to WIT as
-        // resource types, which are represented in params as borrow<foo>.
-        if let Some(r) = self.exposed_interfaces.get(ident) {
-            let name = names::identifier_to_label(*r);
-            return Ok(match pos {
-                Pos::Param => wit::Type::Borrow(name),
-                Pos::Result => wit::Type::Defined(name),
-            });
+        // If the name has already been defined, we can use it, but if it's a
+        // resource type in param position we need to use `borrow`.
+        let wit_name = names::identifier_to_label(ident);
+        match self.defined_types.borrow().get(&wit_name) {
+            Some(wit::TypeDef::Resource(_)) if pos == Pos::Param => {
+                return Ok(wit::Type::Borrow(wit_name));
+            }
+            Some(_) => return Ok(wit::Type::Defined(wit_name)),
+            None => {}
         }
 
         Err(Unsupported::Unknown(ident.into()))
@@ -317,14 +336,23 @@ impl<'a> Generator<'a> {
 
     // Inline unions need to synthesize a WIT union type definition and then
     // refer to it by name.
-    fn inline_union_type(&self, types: &Vec<Type>, pos: Pos) -> Result<wit::Type, Unsupported> {
+    fn inline_union_type(
+        &self,
+        types: &Vec<Type>,
+        pos: Pos,
+        diagnostics: &mut DiagnosticsBuilder,
+    ) -> Result<wit::Type, Unsupported> {
         // Flatten WebIDL types to a single list and extract nullability.
         let (flattened_types, nullable) = self.flatten_union(types);
 
         // Convert flattened WebIDL types to WIT types and deduplicate them.
         let mut unique_wit_types: Vec<wit::Type> = Vec::new();
+        let mut has_resource = false;
         for ft in flattened_types.iter() {
-            let wit_type = self.type_to_wit(*ft, pos)?;
+            let wit_type = self.type_to_wit(*ft, pos, diagnostics)?;
+            if self.has_resource(&wit_type) {
+                has_resource = true;
+            }
             if !unique_wit_types.contains(&wit_type) {
                 unique_wit_types.push(wit_type);
             }
@@ -340,7 +368,10 @@ impl<'a> Generator<'a> {
 
         // TODO: Check distinguishable kinds and reject unions that don't work
 
-        // Build the union type and register it
+        // Build the union type and register it. Because resource types need to
+        // be `borrow` in param position and `own` in result position, we
+        // unfortunately need to generate distinct unions for each case
+        // whenever resource types are involved.
         let case_names: Vec<String> = unique_wit_types
             .iter()
             .map(|t| union_case_label(t))
@@ -354,15 +385,18 @@ impl<'a> Generator<'a> {
                 docs: "".into(),
             })
             .collect();
-        let union_name = case_names.join("-or-");
-        let union_def = wit::TypeDef::Union {
-            name: union_name.clone(),
-            cases: cases,
-            docs: "".into(),
-        };
-        self.defined_types.borrow_mut().push(union_def);
-        // TODO: Check if a union is already defined with that name, and...use it?
-        // Maybe also check if it's actually the same or just happens to have the same name?
+        let mut union_name = case_names.join("-or-");
+        if pos == Pos::Result && has_resource {
+            union_name.push_str("-result");
+        }
+        self.define_type(
+            wit::TypeDef::Union {
+                name: union_name.clone(),
+                cases: cases,
+                docs: "".into(),
+            },
+            diagnostics,
+        );
 
         let union_type = wit::Type::Defined(union_name);
         Ok(match nullable {
@@ -371,10 +405,71 @@ impl<'a> Generator<'a> {
         })
     }
 
+    /// Save a new type definition, or emit an error if the name conflicts with
+    /// an existing type.
+    fn define_type(&self, def: wit::TypeDef, diagnostics: &mut DiagnosticsBuilder) {
+        let mut defined_types = self.defined_types.borrow_mut();
+        match defined_types.get(def.name()) {
+            Some(existing) => {
+                if *existing != def {
+                    diagnostics.error(
+                        "type-conflict",
+                        def.name(),
+                        "two different types were generated with this name",
+                    );
+                }
+            }
+            None => {
+                defined_types.insert(def.name().clone(), def);
+            }
+        }
+    }
+
+    /// Checks whether a WIT type contains a resource type (deeply).
+    /// TODO: Change the Type representation to have a `contains_resource` flag
+    /// that we set as we build types.
+    fn has_resource(&self, t: &wit::Type) -> bool {
+        match t {
+            wit::Type::Bool
+            | wit::Type::S8
+            | wit::Type::U8
+            | wit::Type::S16
+            | wit::Type::U16
+            | wit::Type::S32
+            | wit::Type::U32
+            | wit::Type::S64
+            | wit::Type::U64
+            | wit::Type::F32
+            | wit::Type::F64
+            | wit::Type::String => false,
+            wit::Type::List(t) | wit::Type::Option(t) => self.has_resource(t),
+            wit::Type::Result(ok, err) => {
+                ok.as_ref().is_some_and(|t| self.has_resource(t))
+                    || err.as_ref().is_some_and(|t| self.has_resource(t))
+            }
+            wit::Type::Map(k, v) => self.has_resource(k) || self.has_resource(v),
+            wit::Type::Borrow(_) => true,
+            wit::Type::Defined(n) => match self.defined_types.borrow().get(n) {
+                Some(td) => match td {
+                    wit::TypeDef::Resource(_) => true,
+                    wit::TypeDef::Record { fields, .. } => {
+                        fields.iter().any(|(_, ty)| self.has_resource(ty))
+                    }
+                    wit::TypeDef::Enum { .. } => false,
+                    wit::TypeDef::Alias { ty, .. } => self.has_resource(ty),
+                    wit::TypeDef::Union { cases, .. } => {
+                        cases.iter().any(|c| self.has_resource(&c.ty))
+                    }
+                },
+                None => unreachable!("we should never encounter an unknown defined type"),
+            },
+        }
+    }
+
     // TODO: I think this is wrong because it doesn't flatten the contents of nullables,
     // and probably that kind of thing pushes it to be a more general thing like in the
     // vibecoded version.
-    fn flatten_union(&self, types: &'a Vec<Type>) -> (Vec<&Type<'a>>, bool) {
+    fn flatten_union<'a>(&self, types: &'a Vec<Type>) -> (Vec<&Type<'a>>, bool) {
         let mut members: Vec<&Type> = Vec::new();
         let mut nullable = false;
         fn flatten_rec<'a>(

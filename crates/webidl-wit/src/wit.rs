@@ -21,7 +21,7 @@ pub enum Type {
     Borrow(String),
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FuncAnnotations {
     pub constructor: bool,
     pub method: bool,
@@ -55,7 +55,7 @@ impl FuncAnnotations {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Func {
     pub name: String,
     pub external_id: Option<String>,
@@ -65,7 +65,7 @@ pub struct Func {
     pub docs: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TypeDef {
     Resource(Resource),
     Record {
@@ -102,14 +102,14 @@ impl TypeDef {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnionCase {
     pub name: String,
     pub ty: Type,
     pub docs: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Resource {
     pub name: String,
     pub external_id: Option<String>,
