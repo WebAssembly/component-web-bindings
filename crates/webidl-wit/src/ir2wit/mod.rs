@@ -163,6 +163,7 @@ impl<'a> Generator<'a> {
         // Count overloaded operations up front so we can more efficiently
         // handle overloads below.
         let mut operation_counts: HashMap<&str, usize> = HashMap::new();
+        let mut constructor_count = 0;
         for m in members.iter() {
             match &m.kind {
                 MemberKind::Operation {
@@ -170,6 +171,7 @@ impl<'a> Generator<'a> {
                 } => {
                     *operation_counts.entry(name).or_insert(0) += 1;
                 }
+                MemberKind::Constructor { .. } => constructor_count += 1,
                 _ => {}
             }
         }
@@ -295,13 +297,34 @@ impl<'a> Generator<'a> {
                     }
                 }
 
+                // Constructors map to component constructors.
+                MemberKind::Constructor { args } => {
+                    if constructor_count > 1 {
+                        self.diagnostics.borrow_mut().dropped(
+                            "overload",
+                            item,
+                            "overloaded constructors are not supported yet",
+                        );
+                        continue;
+                    }
+
+                    match self.constructor(owner, args) {
+                        Ok(f) => wit_funcs.push(f),
+                        Err(e) => {
+                            self.diagnostics
+                                .borrow_mut()
+                                .dropped(e.kind(), item, e.to_string());
+                        }
+                    }
+                }
+
                 _ => {} // TODO
             }
         }
         wit_funcs
     }
 
-    // Return the WIT function for a (non-overloaded) WebIDL operation.
+    /// Return the WIT function for a (non-overloaded) WebIDL operation.
     fn operation(
         &self,
         name: &str,
@@ -309,19 +332,7 @@ impl<'a> Generator<'a> {
         ret: &Type,
         is_static: bool,
     ) -> Result<wit::Func, Unsupported> {
-        let mut params: Vec<(String, wit::Type)> = Vec::new();
-        for arg in args.iter() {
-            if arg.variadic {
-                return Err(Unsupported::Unsupported("variadic arguments".into()));
-            }
-            let mut ty = self.type_to_wit(&arg.ty, Pos::Param)?;
-            // Handle optional args, but make sure we don't produce option<option<T>>.
-            if arg.optional && !matches!(ty.kind, wit::TypeKind::Option(_)) {
-                ty = self.option_type(ty);
-            }
-            params.push((names::identifier_to_label(arg.name), ty));
-        }
-
+        let params = self.params(args)?;
         let ok_type = match ret {
             Type::Undefined => None,
             t => Some(self.type_to_wit(t, Pos::Result)?),
@@ -336,6 +347,38 @@ impl<'a> Generator<'a> {
             result: Some(self.result_type(ok_type, Some(self.error_type()))),
             docs: "".into(), // TODO(docs)
         })
+    }
+
+    /// Return the WIT constructor for a (non-overloaded) WebIDL constructor.
+    fn constructor(&self, owner: &str, args: &[Argument]) -> Result<wit::Func, Unsupported> {
+        let params = self.params(args)?;
+        let resource_type = self.defined_type(names::identifier_to_label(owner));
+        assert!(resource_type.has_resource);
+        Ok(wit::Func {
+            name: "constructor".into(),
+            external_id: None,
+            annotations: wit::FuncAnnotations::constructor(),
+            params,
+            result: Some(self.result_type(Some(resource_type), Some(self.error_type()))),
+            docs: "".into(), // TODO(docs)
+        })
+    }
+
+    /// Return the WIT params for the arguments of an operation or constructor.
+    fn params(&self, args: &[Argument]) -> Result<Vec<(String, wit::Type)>, Unsupported> {
+        let mut params: Vec<(String, wit::Type)> = Vec::new();
+        for arg in args.iter() {
+            if arg.variadic {
+                return Err(Unsupported::Unsupported("variadic arguments".into()));
+            }
+            let mut ty = self.type_to_wit(&arg.ty, Pos::Param)?;
+            // Handle optional args, but make sure we don't produce option<option<T>>.
+            if arg.optional && !matches!(ty.kind, wit::TypeKind::Option(_)) {
+                ty = self.option_type(ty);
+            }
+            params.push((names::identifier_to_label(arg.name), ty));
+        }
+        Ok(params)
     }
 
     fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
