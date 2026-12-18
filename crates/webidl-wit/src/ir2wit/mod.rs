@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
-    ir::{Argument, Defs, Interface, Member, MemberKind, Type},
+    ir::{Argument, Defs, Exposure, Interface, Member, MemberKind, Type},
     ir2wit::names::Case,
     wit,
 };
@@ -130,7 +130,14 @@ impl<'a> Generator<'a> {
 
         // Process the members of each interface and add their functions to their WIT types.
         for (wit_name, interface) in exposed_interfaces.iter() {
-            let wit_resource_funcs = self.members(interface.name, &interface.members);
+            // Some members are not exposed on the current global; filter them out first.
+            let exposed_members: Vec<&Member> = interface
+                .members
+                .iter()
+                .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
+                .collect();
+
+            let wit_resource_funcs = self.members(interface.name, &exposed_members);
             let Some((wit::TypeDef::Resource(r), _)) =
                 self.defined_types.get_mut().get_mut(&wit_name.label)
             else {
@@ -159,7 +166,7 @@ impl<'a> Generator<'a> {
     }
 
     // Return the WIT functions for a given interface or namespace.
-    fn members(&self, owner: &str, members: &[Member]) -> Vec<wit::Func> {
+    fn members(&self, owner: &str, members: &[&Member]) -> Vec<wit::Func> {
         // Count overloaded operations up front so we can more efficiently
         // handle overloads below.
         let mut operation_counts: HashMap<&str, usize> = HashMap::new();
