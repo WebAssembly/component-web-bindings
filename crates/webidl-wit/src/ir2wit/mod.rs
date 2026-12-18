@@ -406,6 +406,15 @@ impl<'d> Generator<'d> {
 
         // TODO: Check distinguishable kinds and reject unions that don't work
 
+        // Sort cases to ensure that all equivalent (inline) WebIDL unions get
+        // merged.
+        unique_wit_types.sort_by_cached_key(|t| {
+            (
+                self.union_case_rank(t),
+                union_case_label(t).to_ascii_lowercase(),
+            )
+        });
+
         // Build the union type and register it. Because resource types need to
         // be `borrow` in param position and `own` in result position, we
         // unfortunately need to generate distinct unions for each case
@@ -441,6 +450,34 @@ impl<'d> Generator<'d> {
             true => self.option_type(union_type),
             false => union_type,
         })
+    }
+
+    /// For sorting union cases in a predictable order that doesn't depend on
+    /// the order in WebIDL.
+    fn union_case_rank(&self, t: &wit::Type) -> u8 {
+        use wit::TypeKind as TK;
+
+        // Is there REALLY no way in Rust to just get at the index of a variant case?????
+        match &t.kind {
+            TK::Bool => 0,
+            TK::S8 => 1,
+            TK::U8 => 2,
+            TK::S16 => 3,
+            TK::U16 => 4,
+            TK::S32 => 5,
+            TK::U32 => 6,
+            TK::S64 => 7,
+            TK::U64 => 8,
+            TK::F32 => 9,
+            TK::F64 => 10,
+            TK::String => 11,
+            TK::List(_) => 12,
+            TK::Option(_) => 13,
+            TK::Result(..) => 14,
+            TK::Map(..) => 15,
+            TK::Borrow(_) => 16,
+            TK::Defined(_) => 17,
+        }
     }
 
     fn defined_type(&self, name: impl Into<String>) -> wit::Type {
