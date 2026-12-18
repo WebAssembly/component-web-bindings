@@ -203,7 +203,65 @@ impl<'src> Builder<'src> {
                 ),
             }
         }
-        // TODO: All finalization
+        for (name, members) in self.partial_interfaces {
+            match self.defs.interfaces.get_mut(name) {
+                Some(interface) => interface.members.extend(members),
+                None => diagnostics.error(
+                    "missing-definition",
+                    name,
+                    "partial interface without a definition",
+                ),
+            }
+        }
+        // Mixins must be applied after partial mixins have been merged.
+        for (interface_name, mixin_name) in self.includes {
+            match (
+                self.defs.interfaces.get_mut(interface_name),
+                self.mixins.get(mixin_name),
+            ) {
+                (Some(interface), Some(mixin)) => interface.members.extend(mixin.iter().cloned()),
+                (None, _) => diagnostics.error(
+                    "missing-definition",
+                    interface_name,
+                    format!("interface {interface_name} includes mixin {mixin_name}, but {interface_name} is not defined"),
+                ),
+                (_, None) => diagnostics.error(
+                    "missing-definition",
+                    mixin_name,
+                    format!("interface {interface_name} includes mixin {mixin_name}, but {mixin_name} is not defined"),
+                ),
+            }
+        }
+        for (name, members) in self.partial_namespaces {
+            match self.defs.namespaces.get_mut(name) {
+                Some(namespace) => namespace.members.extend(members),
+                None => diagnostics.error(
+                    "missing-definition",
+                    name,
+                    "partial namespace without a definition",
+                ),
+            }
+        }
+        for (name, members) in self.partial_dictionaries {
+            match self.defs.dictionaries.get_mut(name) {
+                Some(dictionary) => dictionary.members.extend(members),
+                None => diagnostics.error(
+                    "missing-definition",
+                    name,
+                    "partial dictionary without a definition",
+                ),
+            }
+        }
+        // Specs still refer to some interfaces by their legacy alias, e.g.
+        // `SVGPoint` for `DOMPoint`, so make those resolve like typedefs.
+        for interface in self.defs.interfaces.values() {
+            for alias in interface.ext.list("LegacyWindowAlias").unwrap_or_default() {
+                self.defs
+                    .typedefs
+                    .entry(alias)
+                    .or_insert(Type::Named(interface.name));
+            }
+        }
         self.defs
     }
 }
