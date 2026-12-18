@@ -79,45 +79,47 @@ fn emit_func(w: &mut impl Write, f: &wit::Func) -> Result<()> {
 }
 
 fn emit_type(w: &mut impl Write, t: &wit::Type) -> Result<()> {
-    match t {
-        wit::Type::Bool => write!(w, "bool")?,
-        wit::Type::S8 => write!(w, "s8")?,
-        wit::Type::U8 => write!(w, "u8")?,
-        wit::Type::S16 => write!(w, "s16")?,
-        wit::Type::U16 => write!(w, "u16")?,
-        wit::Type::S32 => write!(w, "s32")?,
-        wit::Type::U32 => write!(w, "u32")?,
-        wit::Type::S64 => write!(w, "s64")?,
-        wit::Type::U64 => write!(w, "u64")?,
-        wit::Type::F32 => write!(w, "f32")?,
-        wit::Type::F64 => write!(w, "f64")?,
-        wit::Type::String => write!(w, "string")?,
-        wit::Type::List(inner) => {
+    use wit::TypeKind as TK;
+
+    match &t.kind {
+        TK::Bool => write!(w, "bool")?,
+        TK::S8 => write!(w, "s8")?,
+        TK::U8 => write!(w, "u8")?,
+        TK::S16 => write!(w, "s16")?,
+        TK::U16 => write!(w, "u16")?,
+        TK::S32 => write!(w, "s32")?,
+        TK::U32 => write!(w, "u32")?,
+        TK::S64 => write!(w, "s64")?,
+        TK::U64 => write!(w, "u64")?,
+        TK::F32 => write!(w, "f32")?,
+        TK::F64 => write!(w, "f64")?,
+        TK::String => write!(w, "string")?,
+        TK::List(inner) => {
             write!(w, "list<")?;
             emit_type(w, inner)?;
             write!(w, ">")?;
         }
-        wit::Type::Option(inner) => {
+        TK::Option(inner) => {
             write!(w, "option<")?;
             emit_type(w, inner)?;
             write!(w, ">")?;
         }
-        wit::Type::Result(p, e) => {
+        TK::Result(p, e) => {
             write!(w, "result<")?;
             emit_opt_type(w, p)?;
             write!(w, ", ")?;
             emit_opt_type(w, e)?;
             write!(w, ">")?;
         }
-        wit::Type::Map(k, v) => {
+        TK::Map(k, v) => {
             write!(w, "map<")?;
             emit_type(w, k)?;
             write!(w, ", ")?;
             emit_type(w, v)?;
             write!(w, ">")?;
         }
-        wit::Type::Defined(name) => write!(w, "{}", name)?,
-        wit::Type::Borrow(name) => {
+        TK::Defined(name) => write!(w, "{}", name)?,
+        TK::Borrow(name) => {
             write!(w, "borrow<{}>", name)?;
         }
     }

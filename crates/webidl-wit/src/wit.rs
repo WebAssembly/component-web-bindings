@@ -1,5 +1,11 @@
 #[derive(Clone, Debug, PartialEq)]
-pub enum Type {
+pub struct Type {
+    pub kind: TypeKind,
+    pub has_resource: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TypeKind {
     Bool,
     S8,
     U8,

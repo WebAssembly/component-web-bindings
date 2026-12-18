@@ -21,8 +21,10 @@ pub fn generate(
 }
 
 struct Generator {
-    // Types synthesized while generating (e.g. unions). Keys are WIT names.
-    defined_types: RefCell<BTreeMap<String, wit::TypeDef>>,
+    /// Types synthesized while generating (e.g. unions). Keys are WIT names,
+    /// values are the the typedef and a bool for whether the typedef contains
+    /// a resource type.
+    defined_types: RefCell<BTreeMap<String, (wit::TypeDef, /* has_resource */ bool)>>,
 }
 
 impl Generator {
@@ -109,6 +111,7 @@ impl Generator {
                     members: Vec::new(),
                     docs: Vec::new(),
                 }),
+                /*has_resource*/ true,
                 diagnostics,
             );
             exposed_interfaces.push((wit_name, interface));
@@ -119,7 +122,7 @@ impl Generator {
         // Process the members of each interface and add their functions to their WIT types.
         for (wit_name, interface) in exposed_interfaces.iter() {
             let wit_resource_funcs = self.members(interface.name, &interface.members, diagnostics);
-            let Some(wit::TypeDef::Resource(r)) =
+            let Some((wit::TypeDef::Resource(r), _)) =
                 self.defined_types.get_mut().get_mut(&wit_name.label)
             else {
                 unreachable!("{} should be a defined resource type", wit_name.label);
@@ -128,7 +131,7 @@ impl Generator {
         }
 
         // Sort and transfer all defined types to the wasm:js/global interface.
-        for (_, td) in self.defined_types.borrow().iter() {
+        for (td, _) in self.defined_types.borrow().values() {
             wit_global_interface.types.push(td.clone());
         }
         wit_global_interface.types.sort_by(|a, b| {
@@ -201,7 +204,7 @@ impl Generator {
                             external_id: wit_name.external_id,
                             annotations: wit::FuncAnnotations::setter(*is_static),
                             params: vec![("value".into(), wit_type_param)],
-                            result: Some(wit::Type::Result(None, self.error_type())),
+                            result: Some(self.result_type(None, Some(self.error_type()))),
                             docs: "".into(), // TODO(docs)
                         })
                     }
@@ -211,7 +214,7 @@ impl Generator {
                     // really care about except to generate a to-string
                     // method.
                     if *stringifier {
-                        wit_funcs.push(to_string_func())
+                        wit_funcs.push(self.to_string_func())
                     }
                 }
                 _ => {} // TODO
@@ -226,56 +229,67 @@ impl Generator {
         pos: Pos,
         diagnostics: &mut DiagnosticsBuilder,
     ) -> Result<wit::Type, Unsupported> {
+        use wit::TypeKind as TK;
+
         Ok(match t {
             Type::Any => return self.js_value_type(pos),
             Type::Undefined => return Err(Unsupported::Unsupported("undefined".into())),
-            Type::Boolean => wit::Type::Bool,
-            Type::Byte => wit::Type::S8,
-            Type::Octet => wit::Type::U8,
-            Type::Short => wit::Type::S16,
-            Type::UnsignedShort => wit::Type::U16,
-            Type::Long => wit::Type::S32,
-            Type::UnsignedLong => wit::Type::U32,
-            Type::LongLong | Type::UnsignedLongLong => wit::Type::F64,
-            Type::Float => wit::Type::F32,
-            Type::Double => wit::Type::F64,
-            Type::BigInt => wit::Type::S64,
-            Type::DOMString | Type::USVString | Type::ByteString => wit::Type::String,
+            Type::Boolean => self.scalar_type(TK::Bool),
+            Type::Byte => self.scalar_type(TK::S8),
+            Type::Octet => self.scalar_type(TK::U8),
+            Type::Short => self.scalar_type(TK::S16),
+            Type::UnsignedShort => self.scalar_type(TK::U16),
+            Type::Long => self.scalar_type(TK::S32),
+            Type::UnsignedLong => self.scalar_type(TK::U32),
+            Type::LongLong | Type::UnsignedLongLong => self.scalar_type(TK::F64),
+            Type::Float => self.scalar_type(TK::F32),
+            Type::Double => self.scalar_type(TK::F64),
+            Type::BigInt => self.scalar_type(TK::S64),
+            Type::DOMString | Type::USVString | Type::ByteString => self.scalar_type(TK::String),
             Type::Object => return self.object_type(pos),
             Type::Symbol => return Err(Unsupported::Unknown("Symbol".into())),
             Type::Sequence(t) | Type::FrozenArray(t) | Type::ObservableArray(t) => {
-                list_type(self.type_to_wit(t, pos, diagnostics)?)
+                self.list_type(self.type_to_wit(t, pos, diagnostics)?)
             }
             Type::AsyncSequence(_) => {
                 return Err(Unsupported::Unsupported("async_sequence".into()));
             }
             Type::Record(k, v) => match pos {
                 Pos::Param => return Err(Unsupported::UnsupportedAsParam("record<K, V>".into())),
-                Pos::Result => wit::Type::Map(
-                    Box::new(self.type_to_wit(k, pos, diagnostics)?),
-                    Box::new(self.type_to_wit(v, pos, diagnostics)?),
+                Pos::Result => self.map_type(
+                    self.type_to_wit(k, pos, diagnostics)?,
+                    self.type_to_wit(v, pos, diagnostics)?,
                 ),
             },
             Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
             Type::Union(types) => self.inline_union_type(types, pos, diagnostics)?,
-            Type::Nullable(t) => option_type(self.type_to_wit(t, pos, diagnostics)?),
-            Type::Named(n) => self.named_type(n, pos)?,
+            Type::Nullable(t) => self.option_type(self.type_to_wit(t, pos, diagnostics)?),
+            Type::Named(n) => self.named_webidl_type(n, pos)?,
         })
     }
 
-    fn named_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
+    fn scalar_type(&self, kind: wit::TypeKind) -> wit::Type {
+        wit::Type {
+            kind: kind,
+            has_resource: false,
+        }
+    }
+
+    fn named_webidl_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
+        use wit::TypeKind as TK;
+
         // Early-out with several well-known named WebIDL types
         match ident {
             // Typed arrays map to component numeric lists
-            "Int8Array" => return Ok(list_type(wit::Type::S8)),
-            "Int16Array" => return Ok(list_type(wit::Type::S16)),
-            "Uint16Array" => return Ok(list_type(wit::Type::U16)),
-            "Int32Array" => return Ok(list_type(wit::Type::S32)),
-            "Uint32Array" => return Ok(list_type(wit::Type::U32)),
-            "Float32Array" => return Ok(list_type(wit::Type::F32)),
-            "Float64Array" => return Ok(list_type(wit::Type::F64)),
-            "BigInt64Array" => return Ok(list_type(wit::Type::S64)),
-            "BigUint64Array" => return Ok(list_type(wit::Type::U64)),
+            "Int8Array" => return Ok(self.scalar_list_type(TK::S8)),
+            "Int16Array" => return Ok(self.scalar_list_type(TK::S16)),
+            "Uint16Array" => return Ok(self.scalar_list_type(TK::U16)),
+            "Int32Array" => return Ok(self.scalar_list_type(TK::S32)),
+            "Uint32Array" => return Ok(self.scalar_list_type(TK::U32)),
+            "Float32Array" => return Ok(self.scalar_list_type(TK::F32)),
+            "Float64Array" => return Ok(self.scalar_list_type(TK::F64)),
+            "BigInt64Array" => return Ok(self.scalar_list_type(TK::S64)),
+            "BigUint64Array" => return Ok(self.scalar_list_type(TK::U64)),
 
             // These three are typedefs that encompass a buffer-y thing, all
             // of which work fine in param position (as they can be converted
@@ -286,7 +300,7 @@ impl Generator {
             // TODO: See if these are actually returned and see if we need to
             // improve the ergonomics of those APIs.
             "BufferSource" | "ArrayBufferView" | "AllowSharedBufferSource" => match pos {
-                Pos::Param => return Ok(list_type(wit::Type::U8)),
+                Pos::Param => return Ok(self.scalar_list_type(TK::U8)),
                 Pos::Result => return Err(Unsupported::UnsupportedAsResult(ident.into())),
             },
 
@@ -296,14 +310,14 @@ impl Generator {
             // list<f32>.
             "Uint8ClampedArray" => match pos {
                 Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
-                Pos::Result => return Ok(list_type(wit::Type::U8)),
+                Pos::Result => return Ok(self.scalar_list_type(TK::U8)),
             },
             "Float16Array" => match pos {
                 Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
-                Pos::Result => return Ok(list_type(wit::Type::F32)),
+                Pos::Result => return Ok(self.scalar_list_type(TK::F32)),
             },
 
-            "WindowProxy" => return self.named_type("Window", pos),
+            "WindowProxy" => return self.named_webidl_type("Window", pos),
 
             _ => {}
         }
@@ -312,10 +326,10 @@ impl Generator {
         // resource type in param position we need to use `borrow`.
         let wit_name = names::identifier_to_label(ident);
         match self.defined_types.borrow().get(&wit_name) {
-            Some(wit::TypeDef::Resource(_)) if pos == Pos::Param => {
-                return Ok(wit::Type::Borrow(wit_name));
+            Some((wit::TypeDef::Resource(_), _)) if pos == Pos::Param => {
+                return Ok(self.borrow_type(wit_name));
             }
-            Some(_) => return Ok(wit::Type::Defined(wit_name)),
+            Some(_) => return Ok(self.defined_type(wit_name)),
             None => {}
         }
 
@@ -323,15 +337,57 @@ impl Generator {
     }
 
     fn js_value_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
-        self.named_type("js-value", pos)
+        self.named_webidl_type("js-value", pos)
     }
 
     fn object_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
-        self.named_type("object", pos)
+        self.named_webidl_type("object", pos)
     }
 
-    fn error_type(&self) -> Option<Box<wit::Type>> {
-        Some(Box::new(wit::Type::Defined("error".into())))
+    fn error_type(&self) -> wit::Type {
+        wit::Type {
+            kind: wit::TypeKind::Defined("error".into()),
+            has_resource: true,
+        }
+    }
+
+    fn list_type(&self, elem: wit::Type) -> wit::Type {
+        wit::Type {
+            has_resource: elem.has_resource,
+            kind: wit::TypeKind::List(Box::new(elem)),
+        }
+    }
+
+    fn scalar_list_type(&self, elem: wit::TypeKind) -> wit::Type {
+        self.list_type(self.scalar_type(elem))
+    }
+
+    fn option_type(&self, inner: wit::Type) -> wit::Type {
+        wit::Type {
+            has_resource: inner.has_resource,
+            kind: wit::TypeKind::Option(Box::new(inner)),
+        }
+    }
+
+    fn map_type(&self, k: wit::Type, v: wit::Type) -> wit::Type {
+        wit::Type {
+            has_resource: k.has_resource || v.has_resource,
+            kind: wit::TypeKind::Map(Box::new(k), Box::new(v)),
+        }
+    }
+
+    fn result_type(&self, v: Option<wit::Type>, e: Option<wit::Type>) -> wit::Type {
+        let mut has_resource = false;
+        if let Some(v) = &v {
+            has_resource = has_resource || v.has_resource;
+        }
+        if let Some(e) = &e {
+            has_resource = has_resource || e.has_resource;
+        }
+        wit::Type {
+            kind: wit::TypeKind::Result(v.map(|v| Box::new(v)), e.map(|e| Box::new(e))),
+            has_resource,
+        }
     }
 
     // Inline unions need to synthesize a WIT union type definition and then
@@ -350,9 +406,7 @@ impl Generator {
         let mut has_resource = false;
         for ft in flattened_types.iter() {
             let wit_type = self.type_to_wit(*ft, pos, diagnostics)?;
-            if self.has_resource(&wit_type) {
-                has_resource = true;
-            }
+            has_resource = has_resource || wit_type.has_resource;
             if !unique_wit_types.contains(&wit_type) {
                 unique_wit_types.push(wit_type);
             }
@@ -395,74 +449,68 @@ impl Generator {
                 cases: cases,
                 docs: "".into(),
             },
+            has_resource,
             diagnostics,
         );
 
-        let union_type = wit::Type::Defined(union_name);
+        let union_type = self.defined_type(union_name);
         Ok(match nullable {
-            true => option_type(union_type),
+            true => self.option_type(union_type),
             false => union_type,
         })
     }
 
+    fn defined_type(&self, name: impl Into<String>) -> wit::Type {
+        let name = name.into();
+        let has_resource = self.defined_types.borrow().get(&name.clone()).unwrap().1;
+        wit::Type {
+            kind: wit::TypeKind::Defined(name),
+            has_resource,
+        }
+    }
+
+    fn borrow_type(&self, name: impl Into<String>) -> wit::Type {
+        let name = name.into();
+        let has_resource = self.defined_types.borrow().get(&name.clone()).unwrap().1;
+        wit::Type {
+            kind: wit::TypeKind::Borrow(name),
+            has_resource,
+        }
+    }
+
+    fn to_string_func(&self) -> wit::Func {
+        wit::Func {
+            name: "to-string".into(),
+            external_id: None,
+            annotations: wit::FuncAnnotations::method(),
+            params: Vec::new(),
+            result: Some(self.scalar_type(wit::TypeKind::String)),
+            docs: "".into(), // TODO(docs)
+        }
+    }
+
     /// Save a new type definition, or emit an error if the name conflicts with
     /// an existing type.
-    fn define_type(&self, def: wit::TypeDef, diagnostics: &mut DiagnosticsBuilder) {
+    fn define_type(
+        &self,
+        td: wit::TypeDef,
+        has_resource: bool,
+        diagnostics: &mut DiagnosticsBuilder,
+    ) {
         let mut defined_types = self.defined_types.borrow_mut();
-        match defined_types.get(def.name()) {
-            Some(existing) => {
-                if *existing != def {
+        match defined_types.get(td.name()) {
+            Some((existing, _)) => {
+                if *existing != td {
                     diagnostics.error(
                         "type-conflict",
-                        def.name(),
+                        td.name(),
                         "two different types were generated with this name",
                     );
                 }
             }
             None => {
-                defined_types.insert(def.name().clone(), def);
+                defined_types.insert(td.name().clone(), (td, has_resource));
             }
-        }
-    }
-
-    /// Checks whether a WIT type contains a resource type (deeply).
-    /// TODO: Change the Type representation to have a `contains_resource` flag
-    /// that we set as we build types.
-    fn has_resource(&self, t: &wit::Type) -> bool {
-        match t {
-            wit::Type::Bool
-            | wit::Type::S8
-            | wit::Type::U8
-            | wit::Type::S16
-            | wit::Type::U16
-            | wit::Type::S32
-            | wit::Type::U32
-            | wit::Type::S64
-            | wit::Type::U64
-            | wit::Type::F32
-            | wit::Type::F64
-            | wit::Type::String => false,
-            wit::Type::List(t) | wit::Type::Option(t) => self.has_resource(t),
-            wit::Type::Result(ok, err) => {
-                ok.as_ref().is_some_and(|t| self.has_resource(t))
-                    || err.as_ref().is_some_and(|t| self.has_resource(t))
-            }
-            wit::Type::Map(k, v) => self.has_resource(k) || self.has_resource(v),
-            wit::Type::Borrow(_) => true,
-            wit::Type::Defined(n) => match self.defined_types.borrow().get(n) {
-                Some(td) => match td {
-                    wit::TypeDef::Resource(_) => true,
-                    wit::TypeDef::Record { fields, .. } => {
-                        fields.iter().any(|(_, ty)| self.has_resource(ty))
-                    }
-                    wit::TypeDef::Enum { .. } => false,
-                    wit::TypeDef::Alias { ty, .. } => self.has_resource(ty),
-                    wit::TypeDef::Union { cases, .. } => {
-                        cases.iter().any(|c| self.has_resource(&c.ty))
-                    }
-                },
-                None => unreachable!("we should never encounter an unknown defined type"),
-            },
         }
     }
 
@@ -503,44 +551,27 @@ enum Pos {
     Result,
 }
 
-fn list_type(elem: wit::Type) -> wit::Type {
-    wit::Type::List(Box::new(elem))
-}
-
-fn option_type(inner: wit::Type) -> wit::Type {
-    wit::Type::Option(Box::new(inner))
-}
-
-fn to_string_func() -> wit::Func {
-    wit::Func {
-        name: "to-string".into(),
-        external_id: None,
-        annotations: wit::FuncAnnotations::method(),
-        params: Vec::new(),
-        result: Some(wit::Type::String),
-        docs: "".into(), // TODO(docs)
-    }
-}
-
 /// Derives a WIT name from a WIT type for the members of a WebIDL union.
 fn union_case_label(t: &wit::Type) -> String {
-    match t {
-        wit::Type::Bool => "bool".into(),
-        wit::Type::S8 => "s8".into(),
-        wit::Type::U8 => "u8".into(),
-        wit::Type::S16 => "s16".into(),
-        wit::Type::U16 => "u16".into(),
-        wit::Type::S32 => "s32".into(),
-        wit::Type::U32 => "u32".into(),
-        wit::Type::S64 => "s64".into(),
-        wit::Type::U64 => "u64".into(),
-        wit::Type::F32 => "f32".into(),
-        wit::Type::F64 => "f64".into(),
-        wit::Type::String => "string".into(),
-        wit::Type::List(t) => format!("{}-list", union_case_label(t)),
-        wit::Type::Map(k, v) => format!("{}-{}-map", union_case_label(k), union_case_label(v)),
-        wit::Type::Defined(n) | wit::Type::Borrow(n) => names::identifier_to_label(n),
-        wit::Type::Option(_) | wit::Type::Result(..) => unreachable!(),
+    use wit::TypeKind as TK;
+
+    match &t.kind {
+        TK::Bool => "bool".into(),
+        TK::S8 => "s8".into(),
+        TK::U8 => "u8".into(),
+        TK::S16 => "s16".into(),
+        TK::U16 => "u16".into(),
+        TK::S32 => "s32".into(),
+        TK::U32 => "u32".into(),
+        TK::S64 => "s64".into(),
+        TK::U64 => "u64".into(),
+        TK::F32 => "f32".into(),
+        TK::F64 => "f64".into(),
+        TK::String => "string".into(),
+        TK::List(t) => format!("{}-list", union_case_label(t)),
+        TK::Map(k, v) => format!("{}-{}-map", union_case_label(k), union_case_label(v)),
+        TK::Defined(n) | TK::Borrow(n) => names::identifier_to_label(n),
+        TK::Option(_) | TK::Result(..) => unreachable!(),
     }
 }
 
