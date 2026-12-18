@@ -16,30 +16,27 @@ pub fn generate(
     global: &str,
     diagnostics: &mut DiagnosticsBuilder,
 ) -> Option<wit::Package> {
-    let mut g = Generator::new();
-    g.generate(defs, global, diagnostics)
+    let mut g = Generator::new(diagnostics);
+    g.generate(defs, global)
 }
 
-struct Generator {
+struct Generator<'d> {
     /// Types synthesized while generating (e.g. unions). Keys are WIT names,
     /// values are the the typedef and a bool for whether the typedef contains
     /// a resource type.
     defined_types: RefCell<BTreeMap<String, (wit::TypeDef, /* has_resource */ bool)>>,
+    diagnostics: RefCell<&'d mut DiagnosticsBuilder>,
 }
 
-impl Generator {
-    pub fn new() -> Generator {
+impl<'d> Generator<'d> {
+    pub fn new(diagnostics: &'d mut DiagnosticsBuilder) -> Generator<'d> {
         Generator {
             defined_types: BTreeMap::new().into(),
+            diagnostics: diagnostics.into(),
         }
     }
 
-    pub fn generate(
-        &mut self,
-        defs: &Defs,
-        global: &str,
-        diagnostics: &mut DiagnosticsBuilder,
-    ) -> Option<wit::Package> {
+    pub fn generate(&mut self, defs: &Defs, global: &str) -> Option<wit::Package> {
         let mut wit_global_interface = wit::Interface {
             name: "global".into(),
             ..Default::default()
@@ -50,7 +47,7 @@ impl Generator {
         // [Global=Window] and the DedicatedWorkerGlobalScope interface has
         // [Global=(Worker,DedicatedWorker)].
         let Some(global_interface) = defs.interfaces.get(global) else {
-            diagnostics.error(
+            self.diagnostics.borrow_mut().error(
                 "unknown-global",
                 global,
                 format!("no interface found named {}", global),
@@ -58,7 +55,7 @@ impl Generator {
             return None;
         };
         let Some(global_names) = global_interface.ext.list("Global") else {
-            diagnostics.error(
+            self.diagnostics.borrow_mut().error(
                 "unknown-global",
                 global,
                 format!("{} interface has no [Global] attribute", global),
@@ -76,7 +73,7 @@ impl Generator {
                 continue;
             }
             if interface.ext.has("LegacyNoInterfaceObject") {
-                diagnostics.dropped(
+                self.diagnostics.borrow_mut().dropped(
                     "no-interface-object",
                     *name,
                     "[LegacyNoInterfaceObject] is not supported",
@@ -84,7 +81,7 @@ impl Generator {
                 continue;
             }
             if interface.ext.has("LegacyNamespace") {
-                diagnostics.dropped(
+                self.diagnostics.borrow_mut().dropped(
                     "legacy-namespace",
                     *name,
                     "[LegacyNamespace] interfaces are not supported",
@@ -92,7 +89,7 @@ impl Generator {
                 continue;
             }
             if interface.ext.has("LegacyFactoryFunction") {
-                diagnostics.dropped(
+                self.diagnostics.borrow_mut().dropped(
                     "legacy-factory-function",
                     *name,
                     "[LegacyFactoryFunction] is not supported",
@@ -112,7 +109,6 @@ impl Generator {
                     docs: Vec::new(),
                 }),
                 /*has_resource*/ true,
-                diagnostics,
             );
             exposed_interfaces.push((wit_name, interface));
         }
@@ -121,7 +117,7 @@ impl Generator {
 
         // Process the members of each interface and add their functions to their WIT types.
         for (wit_name, interface) in exposed_interfaces.iter() {
-            let wit_resource_funcs = self.members(interface.name, &interface.members, diagnostics);
+            let wit_resource_funcs = self.members(interface.name, &interface.members);
             let Some((wit::TypeDef::Resource(r), _)) =
                 self.defined_types.get_mut().get_mut(&wit_name.label)
             else {
@@ -150,17 +146,12 @@ impl Generator {
     }
 
     // Return the WIT functions for a given interface or namespace.
-    fn members(
-        &self,
-        owner: &str,
-        members: &[Member],
-        diagnostics: &mut DiagnosticsBuilder,
-    ) -> Vec<wit::Func> {
+    fn members(&self, owner: &str, members: &[Member]) -> Vec<wit::Func> {
         let mut wit_funcs: Vec<wit::Func> = Vec::new();
         for m in members.iter() {
             let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
             if m.ext.has("LegacyUnforgeable") {
-                diagnostics.warning(
+                self.diagnostics.borrow_mut().warning(
                     "unforgeable",
                     &item,
                     "[LegacyUnforgeable] members aren't on the prototype",
@@ -176,10 +167,12 @@ impl Generator {
                     stringifier,
                 } => {
                     let wit_name = names::identifier_to_name(*name, Case::Camel);
-                    let wit_type_result = match self.type_to_wit(ty, Pos::Result, diagnostics) {
+                    let wit_type_result = match self.type_to_wit(ty, Pos::Result) {
                         Ok(t) => t,
                         Err(e) => {
-                            diagnostics.dropped(e.kind(), item, e.to_string());
+                            self.diagnostics
+                                .borrow_mut()
+                                .dropped(e.kind(), item, e.to_string());
                             continue;
                         }
                     };
@@ -192,10 +185,14 @@ impl Generator {
                         docs: "".into(), // TODO(docs)
                     });
                     if !readonly {
-                        let wit_type_param = match self.type_to_wit(ty, Pos::Param, diagnostics) {
+                        let wit_type_param = match self.type_to_wit(ty, Pos::Param) {
                             Ok(t) => t,
                             Err(e) => {
-                                diagnostics.dropped(e.kind(), item, e.to_string());
+                                self.diagnostics.borrow_mut().dropped(
+                                    e.kind(),
+                                    item,
+                                    e.to_string(),
+                                );
                                 continue;
                             }
                         };
@@ -223,12 +220,7 @@ impl Generator {
         wit_funcs
     }
 
-    fn type_to_wit(
-        &self,
-        t: &Type,
-        pos: Pos,
-        diagnostics: &mut DiagnosticsBuilder,
-    ) -> Result<wit::Type, Unsupported> {
+    fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
         use wit::TypeKind as TK;
 
         Ok(match t {
@@ -249,21 +241,18 @@ impl Generator {
             Type::Object => return self.object_type(pos),
             Type::Symbol => return Err(Unsupported::Unknown("Symbol".into())),
             Type::Sequence(t) | Type::FrozenArray(t) | Type::ObservableArray(t) => {
-                self.list_type(self.type_to_wit(t, pos, diagnostics)?)
+                self.list_type(self.type_to_wit(t, pos)?)
             }
             Type::AsyncSequence(_) => {
                 return Err(Unsupported::Unsupported("async_sequence".into()));
             }
             Type::Record(k, v) => match pos {
                 Pos::Param => return Err(Unsupported::UnsupportedAsParam("record<K, V>".into())),
-                Pos::Result => self.map_type(
-                    self.type_to_wit(k, pos, diagnostics)?,
-                    self.type_to_wit(v, pos, diagnostics)?,
-                ),
+                Pos::Result => self.map_type(self.type_to_wit(k, pos)?, self.type_to_wit(v, pos)?),
             },
             Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
-            Type::Union(types) => self.inline_union_type(types, pos, diagnostics)?,
-            Type::Nullable(t) => self.option_type(self.type_to_wit(t, pos, diagnostics)?),
+            Type::Union(types) => self.inline_union_type(types, pos)?,
+            Type::Nullable(t) => self.option_type(self.type_to_wit(t, pos)?),
             Type::Named(n) => self.named_webidl_type(n, pos)?,
         })
     }
@@ -392,12 +381,7 @@ impl Generator {
 
     // Inline unions need to synthesize a WIT union type definition and then
     // refer to it by name.
-    fn inline_union_type(
-        &self,
-        types: &Vec<Type>,
-        pos: Pos,
-        diagnostics: &mut DiagnosticsBuilder,
-    ) -> Result<wit::Type, Unsupported> {
+    fn inline_union_type(&self, types: &Vec<Type>, pos: Pos) -> Result<wit::Type, Unsupported> {
         // Flatten WebIDL types to a single list and extract nullability.
         let (flattened_types, nullable) = self.flatten_union(types);
 
@@ -405,7 +389,7 @@ impl Generator {
         let mut unique_wit_types: Vec<wit::Type> = Vec::new();
         let mut has_resource = false;
         for ft in flattened_types.iter() {
-            let wit_type = self.type_to_wit(*ft, pos, diagnostics)?;
+            let wit_type = self.type_to_wit(*ft, pos)?;
             has_resource = has_resource || wit_type.has_resource;
             if !unique_wit_types.contains(&wit_type) {
                 unique_wit_types.push(wit_type);
@@ -450,7 +434,6 @@ impl Generator {
                 docs: "".into(),
             },
             has_resource,
-            diagnostics,
         );
 
         let union_type = self.defined_type(union_name);
@@ -491,17 +474,12 @@ impl Generator {
 
     /// Save a new type definition, or emit an error if the name conflicts with
     /// an existing type.
-    fn define_type(
-        &self,
-        td: wit::TypeDef,
-        has_resource: bool,
-        diagnostics: &mut DiagnosticsBuilder,
-    ) {
+    fn define_type(&self, td: wit::TypeDef, has_resource: bool) {
         let mut defined_types = self.defined_types.borrow_mut();
         match defined_types.get(td.name()) {
             Some((existing, _)) => {
                 if *existing != td {
-                    diagnostics.error(
+                    self.diagnostics.borrow_mut().error(
                         "type-conflict",
                         td.name(),
                         "two different types were generated with this name",
