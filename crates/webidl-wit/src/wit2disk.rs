@@ -1,21 +1,80 @@
-use std::io::Write;
+use std::{fmt, io::Write};
 
 use anyhow::Result;
 
 use crate::wit;
 
+const KEYWORDS: &[&str] = &[
+    "use",
+    "type",
+    "func",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "s8",
+    "s16",
+    "s32",
+    "s64",
+    "f32",
+    "f64",
+    "char",
+    "resource",
+    "own",
+    "borrow",
+    "record",
+    "flags",
+    "variant",
+    "union",
+    "enum",
+    "bool",
+    "string",
+    "option",
+    "result",
+    "future",
+    "stream",
+    "error-context",
+    "list",
+    "map",
+    "as",
+    "from",
+    "static",
+    "interface",
+    "tuple",
+    "world",
+    "import",
+    "export",
+    "package",
+    "constructor",
+    "include",
+    "with",
+    "async",
+];
+
+/// Wrapper type that automatically escapes keywords with `%`.
+struct Id<'a>(&'a str);
+
+impl fmt::Display for Id<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if KEYWORDS.contains(&self.0) {
+            write!(f, "%")?;
+        }
+        write!(f, "{}", self.0)
+    }
+}
+
 pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
     writeln!(w, "package {};", p.name)?;
     for i in &p.interfaces {
         writeln!(w)?;
-        writeln!(w, "interface {} {{", i.name)?;
+        writeln!(w, "interface {} {{", Id(&i.name))?;
         for t in i.types.iter() {
             match t {
                 wit::TypeDef::Resource(resource) => {
                     if resource.members.len() == 0 {
-                        writeln!(w, "  resource {} {{}}", resource.name)?;
+                        writeln!(w, "  resource {} {{}}", Id(&resource.name))?;
                     } else {
-                        writeln!(w, "  resource {} {{", resource.name)?;
+                        writeln!(w, "  resource {} {{", Id(&resource.name))?;
                         for f in resource.members.iter() {
                             write!(w, "    ")?;
                             emit_func(w, f)?;
@@ -31,9 +90,9 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
                     cases,
                     docs: _,
                 } => {
-                    writeln!(w, "  union {} {{", name)?;
+                    writeln!(w, "  union {} {{", Id(name))?;
                     for case in cases.iter() {
-                        write!(w, "    {}(", case.name)?;
+                        write!(w, "    {}(", Id(&case.name))?;
                         emit_type(w, &case.ty)?;
                         writeln!(w, "),")?;
                     }
@@ -59,18 +118,18 @@ fn emit_func(w: &mut impl Write, f: &wit::Func) -> Result<()> {
     if f.annotations.constructor {
         write!(w, "constructor")?;
     } else if f.annotations.get {
-        write!(w, "{}: {}get", f.name, static_str)?;
+        write!(w, "{}: {}get", Id(&f.name), static_str)?;
     } else if f.annotations.set {
-        write!(w, "{}: {}set", f.name, static_str)?;
+        write!(w, "{}: {}set", Id(&f.name), static_str)?;
     } else {
-        write!(w, "{}: {}func", f.name, static_str)?;
+        write!(w, "{}: {}func", Id(&f.name), static_str)?;
     }
     write!(w, "(")?;
     for (i, (param_name, param_type)) in f.params.iter().enumerate() {
         if i > 0 {
             write!(w, ", ")?;
         }
-        write!(w, "{}: ", param_name)?;
+        write!(w, "{}: ", Id(param_name))?;
         emit_type(w, param_type)?;
     }
     write!(w, ")")?;
@@ -122,9 +181,9 @@ fn emit_type(w: &mut impl Write, t: &wit::Type) -> Result<()> {
             emit_type(w, v)?;
             write!(w, ">")?;
         }
-        TK::Defined(name) => write!(w, "{}", name)?,
+        TK::Defined(name) => write!(w, "{}", Id(name))?,
         TK::Borrow(name) => {
-            write!(w, "borrow<{}>", name)?;
+            write!(w, "borrow<{}>", Id(name))?;
         }
     }
     Ok(())
