@@ -9,6 +9,12 @@ use crate::{
     wit,
 };
 
+/// Some WebIDL typedefs have well-known mappings in our bindings. For example,
+/// `BufferSource` maps to `list<u8>` when used as a param. Such typedefs must
+/// be excluded from certain parts of the generation process.
+const WELL_KNOWN_TYPEDEFS: &[&str] =
+    &["BufferSource", "ArrayBufferView", "AllowSharedBufferSource"];
+
 /// Generates a WIT package given a parsed set of WebIDL definitions and the
 /// global being targeted, e.g. Window or DedicatedWorkerGlobalScope.
 pub fn generate(
@@ -16,27 +22,30 @@ pub fn generate(
     global: &str,
     diagnostics: &mut DiagnosticsBuilder,
 ) -> Option<wit::Package> {
-    let mut g = Generator::new(diagnostics);
-    g.generate(defs, global)
+    let mut g = Generator::new(defs, diagnostics);
+    g.generate(global)
 }
 
-struct Generator<'d> {
+struct Generator<'a> {
+    defs: &'a Defs<'a>,
     /// Types synthesized while generating (e.g. unions). Keys are WIT names,
     /// values are the the typedef and a bool for whether the typedef contains
     /// a resource type.
     defined_types: RefCell<BTreeMap<String, (wit::TypeDef, /* has_resource */ bool)>>,
-    diagnostics: RefCell<&'d mut DiagnosticsBuilder>,
+    diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
-impl<'d> Generator<'d> {
-    pub fn new(diagnostics: &'d mut DiagnosticsBuilder) -> Generator<'d> {
+impl<'a> Generator<'a> {
+    pub fn new(defs: &'a Defs<'a>, diagnostics: &'a mut DiagnosticsBuilder) -> Generator<'a> {
         Generator {
+            defs,
             defined_types: BTreeMap::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
 
-    pub fn generate(&mut self, defs: &Defs, global: &str) -> Option<wit::Package> {
+    pub fn generate(&mut self, global: &str) -> Option<wit::Package> {
+        let defs = self.defs;
         let mut wit_global_interface = wit::Interface {
             name: "global".into(),
             ..Default::default()
@@ -251,7 +260,7 @@ impl<'d> Generator<'d> {
                 Pos::Result => self.map_type(self.type_to_wit(k, pos)?, self.type_to_wit(v, pos)?),
             },
             Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
-            Type::Union(types) => self.inline_union_type(types, pos)?,
+            Type::Union(_) => self.union_type(t, None, pos)?,
             Type::Nullable(t) => self.option_type(self.type_to_wit(t, pos)?),
             Type::Named(n) => self.named_webidl_type(n, pos)?,
         })
@@ -271,6 +280,7 @@ impl<'d> Generator<'d> {
         match ident {
             // Typed arrays map to component numeric lists
             "Int8Array" => return Ok(self.scalar_list_type(TK::S8)),
+            "Uint8Array" => return Ok(self.scalar_list_type(TK::U8)),
             "Int16Array" => return Ok(self.scalar_list_type(TK::S16)),
             "Uint16Array" => return Ok(self.scalar_list_type(TK::U16)),
             "Int32Array" => return Ok(self.scalar_list_type(TK::S32)),
@@ -288,7 +298,7 @@ impl<'d> Generator<'d> {
             //
             // TODO: See if these are actually returned and see if we need to
             // improve the ergonomics of those APIs.
-            "BufferSource" | "ArrayBufferView" | "AllowSharedBufferSource" => match pos {
+            _ if WELL_KNOWN_TYPEDEFS.contains(&ident) => match pos {
                 Pos::Param => return Ok(self.scalar_list_type(TK::U8)),
                 Pos::Result => return Err(Unsupported::UnsupportedAsResult(ident.into())),
             },
@@ -311,15 +321,35 @@ impl<'d> Generator<'d> {
             _ => {}
         }
 
-        // If the name has already been defined, we can use it, but if it's a
-        // resource type in param position we need to use `borrow`.
+        // If the name corresponds to a resource type, we can use it but must
+        // be mindful of borrow vs. own in params vs. results.
         let wit_name = names::identifier_to_label(ident);
-        match self.defined_types.borrow().get(&wit_name) {
-            Some((wit::TypeDef::Resource(_), _)) if pos == Pos::Param => {
-                return Ok(self.borrow_type(wit_name));
-            }
-            Some(_) => return Ok(self.defined_type(wit_name)),
-            None => {}
+        if matches!(
+            self.defined_types.borrow().get(&wit_name),
+            Some((wit::TypeDef::Resource(_), _))
+        ) {
+            return Ok(match pos {
+                Pos::Param => self.borrow_type(wit_name),
+                Pos::Result => self.defined_type(wit_name),
+            });
+        }
+
+        // If the name corresponds to a typedef, we can choose to either
+        // generate a new WIT type definition for it using the typedef's name,
+        // or treat the typedef as if it was written inline.
+        if let Some(target) = self.defs.typedefs.get(ident) {
+            // Strip the null-ness so we can identify the overall kind of type
+            // we are looking at.
+            let non_null = match target {
+                Type::Nullable(t) => t.as_ref(),
+                t => t,
+            };
+            return match non_null {
+                // Union typedefs are turned into WIT unions.
+                Type::Union(_) => self.union_type(target, Some(ident), pos),
+                // For everything else the typedef name is ignored.
+                _ => self.type_to_wit(target, pos),
+            };
         }
 
         Err(Unsupported::Unknown(ident.into()))
@@ -379,11 +409,23 @@ impl<'d> Generator<'d> {
         }
     }
 
-    // Inline unions need to synthesize a WIT union type definition and then
-    // refer to it by name.
-    fn inline_union_type(&self, types: &Vec<Type>, pos: Pos) -> Result<wit::Type, Unsupported> {
+    // Unions need to synthesize a WIT union type definition and then refer to
+    // it by name. `t` must be either a `Union` or `Nullable(Union)`.
+    fn union_type(
+        &self,
+        t: &Type,
+        webidl_name: Option<&str>,
+        pos: Pos,
+    ) -> Result<wit::Type, Unsupported> {
+        assert!(match t {
+            Type::Nullable(inner) => matches!(**inner, Type::Union(_)),
+            t => matches!(t, Type::Union(_)),
+        });
+
         // Flatten WebIDL types to a single list and extract nullability.
-        let (flattened_types, nullable) = self.flatten_union(types);
+        let mut flattened_types: Vec<&Type> = Vec::new();
+        let mut nullable = false;
+        self.flatten_union(t, &mut flattened_types, &mut nullable);
 
         // Convert flattened WebIDL types to WIT types and deduplicate them.
         let mut unique_wit_types: Vec<wit::Type> = Vec::new();
@@ -432,7 +474,10 @@ impl<'d> Generator<'d> {
                 docs: "".into(),
             })
             .collect();
-        let mut union_name = case_names.join("-or-");
+        let mut union_name = match webidl_name {
+            Some(typedef) => names::identifier_to_label(typedef),
+            None => case_names.join("-or-"),
+        };
         if pos == Pos::Result && has_resource {
             union_name.push_str("-result");
         }
@@ -529,34 +574,33 @@ impl<'d> Generator<'d> {
         }
     }
 
-    // TODO: I think this is wrong because it doesn't flatten the contents of nullables,
-    // and probably that kind of thing pushes it to be a more general thing like in the
-    // vibecoded version.
-    fn flatten_union<'a>(&self, types: &'a Vec<Type>) -> (Vec<&Type<'a>>, bool) {
-        let mut members: Vec<&Type> = Vec::new();
-        let mut nullable = false;
-        fn flatten_rec<'a>(
-            types: &'a Vec<Type>,
-            members: &mut Vec<&'a Type<'a>>,
-            nullable: &mut bool,
-        ) {
-            for t in types.iter() {
-                match t {
-                    Type::Nullable(t) => {
-                        members.push(t.as_ref());
-                        *nullable = true;
-                    }
-                    Type::Union(types) => {
-                        flatten_rec(types, members, nullable);
-                    }
-                    _ => {
-                        members.push(t);
-                    }
+    /// Computes the flattened member types of a union, per WebIDL: nested
+    /// unions and typedefs are expanded, and nullability is extracted into
+    /// `nullable`.
+    fn flatten_union<'t, 's>(
+        &'t self,
+        t: &'t Type<'s>,
+        out: &mut Vec<&'t Type<'s>>,
+        nullable: &mut bool,
+    ) where
+        'a: 's,
+    {
+        match t {
+            Type::Union(members) => {
+                for m in members.iter() {
+                    self.flatten_union(m, out, nullable);
                 }
             }
+            Type::Nullable(t) => {
+                *nullable = true;
+                self.flatten_union(t, out, nullable);
+            }
+            Type::Named(n) if !WELL_KNOWN_TYPEDEFS.contains(n) => match self.defs.typedefs.get(n) {
+                Some(target) => self.flatten_union(target, out, nullable),
+                None => out.push(t),
+            },
+            _ => out.push(t),
         }
-        flatten_rec(types, &mut members, &mut nullable);
-        (members, nullable)
     }
 }
 
