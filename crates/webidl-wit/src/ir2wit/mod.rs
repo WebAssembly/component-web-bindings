@@ -1,10 +1,14 @@
 pub mod names;
 
-use std::{cell::RefCell, collections::BTreeMap, fmt};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    fmt,
+};
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
-    ir::{Defs, Interface, Member, MemberKind, Type},
+    ir::{Argument, Defs, Interface, Member, MemberKind, Type},
     ir2wit::names::Case,
     wit,
 };
@@ -156,9 +160,26 @@ impl<'a> Generator<'a> {
 
     // Return the WIT functions for a given interface or namespace.
     fn members(&self, owner: &str, members: &[Member]) -> Vec<wit::Func> {
+        // Count overloaded operations up front so we can more efficiently
+        // handle overloads below.
+        let mut operation_counts: HashMap<&str, usize> = HashMap::new();
+        for m in members.iter() {
+            match &m.kind {
+                MemberKind::Operation {
+                    name: Some(name), ..
+                } => {
+                    *operation_counts.entry(name).or_insert(0) += 1;
+                }
+                _ => {}
+            }
+        }
+
+        // Convert all members to WIT definitions.
         let mut wit_funcs: Vec<wit::Func> = Vec::new();
         for m in members.iter() {
             let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
+
+            // TODO: Should we just drop these things...?
             if m.ext.has("LegacyUnforgeable") {
                 self.diagnostics.borrow_mut().warning(
                     "unforgeable",
@@ -166,8 +187,10 @@ impl<'a> Generator<'a> {
                     "[LegacyUnforgeable] members aren't on the prototype",
                 );
             }
+
             match &m.kind {
-                // Attributes map to component getters (and setters, depending on readonly).
+                // Attributes map to component getters (and setters, depending
+                // on readonly).
                 MemberKind::Attribute {
                     name,
                     ty,
@@ -223,10 +246,96 @@ impl<'a> Generator<'a> {
                         wit_funcs.push(self.to_string_func())
                     }
                 }
+
+                // Operations map to normal component functions / methods.
+                MemberKind::Operation {
+                    name,
+                    args,
+                    ret,
+                    is_static,
+                    special,
+                    stringifier,
+                } => {
+                    if *stringifier {
+                        wit_funcs.push(self.to_string_func())
+                    }
+
+                    // All operations require a name except stringifiers and
+                    // special operations. Stringifiers are always fine (since
+                    // they always map to `to-string`) but anonymous special
+                    // operations are not.
+                    let Some(name) = name else {
+                        if special.is_some() {
+                            // e.g. `getter double (DOMString propertyName);`
+                            self.diagnostics.borrow_mut().dropped(
+                                "special-operation",
+                                format!("{}.<anonymous>", owner),
+                                "unnamed special operations are not supported",
+                            );
+                        }
+                        continue;
+                    };
+
+                    if operation_counts[name] > 1 {
+                        self.diagnostics.borrow_mut().dropped(
+                            "overload",
+                            item,
+                            "overloaded operations are not supported yet",
+                        );
+                        continue;
+                    }
+
+                    match self.operation(name, args, ret, *is_static) {
+                        Ok(f) => wit_funcs.push(f),
+                        Err(e) => {
+                            self.diagnostics
+                                .borrow_mut()
+                                .dropped(e.kind(), item, e.to_string());
+                        }
+                    }
+                }
+
                 _ => {} // TODO
             }
         }
         wit_funcs
+    }
+
+    // Return the WIT function for a (non-overloaded) WebIDL operation.
+    fn operation(
+        &self,
+        name: &str,
+        args: &[Argument],
+        ret: &Type,
+        is_static: bool,
+    ) -> Result<wit::Func, Unsupported> {
+        let mut params: Vec<(String, wit::Type)> = Vec::new();
+        for arg in args.iter() {
+            if arg.variadic {
+                return Err(Unsupported::Unsupported("variadic arguments".into()));
+            }
+            let mut ty = self.type_to_wit(&arg.ty, Pos::Param)?;
+            // Handle optional args, but make sure we don't produce option<option<T>>.
+            if arg.optional && !matches!(ty.kind, wit::TypeKind::Option(_)) {
+                ty = self.option_type(ty);
+            }
+            params.push((names::identifier_to_label(arg.name), ty));
+        }
+
+        let ok_type = match ret {
+            Type::Undefined => None,
+            t => Some(self.type_to_wit(t, Pos::Result)?),
+        };
+
+        let wit_name = names::identifier_to_name(name, Case::Camel);
+        Ok(wit::Func {
+            name: wit_name.label,
+            external_id: wit_name.external_id,
+            annotations: wit::FuncAnnotations::method(is_static),
+            params,
+            result: Some(self.result_type(ok_type, Some(self.error_type()))),
+            docs: "".into(), // TODO(docs)
+        })
     }
 
     fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
@@ -547,7 +656,7 @@ impl<'a> Generator<'a> {
         wit::Func {
             name: "to-string".into(),
             external_id: None,
-            annotations: wit::FuncAnnotations::method(),
+            annotations: wit::FuncAnnotations::method(false),
             params: Vec::new(),
             result: Some(self.scalar_type(wit::TypeKind::String)),
             docs: "".into(), // TODO(docs)
@@ -659,7 +768,7 @@ impl fmt::Display for Unsupported {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Unsupported::Unknown(n) => write!(f, "unknown type `{n}`"),
-            Unsupported::Unsupported(n) => write!(f, "type `{n}` is not supported yet"),
+            Unsupported::Unsupported(n) => write!(f, "{n} is not supported yet"),
             Unsupported::UnsupportedAsParam(n) => {
                 write!(f, "`{n}` is not supported as a param")
             }

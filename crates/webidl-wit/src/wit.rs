@@ -37,9 +37,10 @@ pub struct FuncAnnotations {
 }
 
 impl FuncAnnotations {
-    pub fn method() -> FuncAnnotations {
+    pub fn method(static_: bool) -> FuncAnnotations {
         FuncAnnotations {
-            method: true,
+            method: !static_,
+            static_,
             ..Default::default()
         }
     }

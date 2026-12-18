@@ -336,7 +336,9 @@ fn interface_members<'src>(
                         WSpecial::Getter(_) => Special::Getter,
                         WSpecial::Setter(_) => Special::Setter,
                         WSpecial::Deleter(_) => Special::Deleter,
-                        WSpecial::LegacyCaller(_) => Special::LegacyCaller,
+                        WSpecial::LegacyCaller(_) => {
+                            unreachable!("legacycaller was removed from WebIDL")
+                        }
                     }),
                     stringifier: matches!(o.modifier, Some(StringifierOrStatic::Stringifier(_))),
                 };

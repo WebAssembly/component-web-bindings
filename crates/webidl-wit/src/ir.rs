@@ -124,7 +124,6 @@ pub enum Special {
     Getter,
     Setter,
     Deleter,
-    LegacyCaller,
 }
 
 #[derive(Clone, Debug)]
