@@ -37,6 +37,13 @@ pub struct FuncAnnotations {
 }
 
 impl FuncAnnotations {
+    pub fn constructor() -> FuncAnnotations {
+        FuncAnnotations {
+            constructor: true,
+            ..Default::default()
+        }
+    }
+
     pub fn method(static_: bool) -> FuncAnnotations {
         FuncAnnotations {
             method: !static_,

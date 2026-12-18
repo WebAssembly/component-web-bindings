@@ -191,6 +191,30 @@ impl<'a> Generator<'a> {
             }
 
             match &m.kind {
+                // Constants map to static getters. In principle, bindings can
+                // ignore the WIT definition if they have their own definition
+                // for the constant.
+                MemberKind::Const { name, ty, value: _ } => {
+                    let wit_name = names::identifier_to_name(*name, Case::Camel);
+                    let wit_type = match self.type_to_wit(ty, Pos::Result) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            self.diagnostics
+                                .borrow_mut()
+                                .dropped(e.kind(), item, e.to_string());
+                            continue;
+                        }
+                    };
+                    wit_funcs.push(wit::Func {
+                        name: wit_name.label,
+                        external_id: wit_name.external_id,
+                        annotations: wit::FuncAnnotations::getter(true),
+                        params: Vec::new(),
+                        result: Some(wit_type),
+                        docs: "".into(), // TODO(docs)
+                    });
+                }
+
                 // Attributes map to component getters (and setters, depending
                 // on readonly).
                 MemberKind::Attribute {
