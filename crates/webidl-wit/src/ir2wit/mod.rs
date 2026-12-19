@@ -2,7 +2,7 @@ pub mod names;
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt,
 };
 
@@ -34,8 +34,13 @@ struct Generator<'a> {
     defs: &'a Defs<'a>,
     /// Types synthesized while generating (e.g. unions). Keys are WIT names,
     /// values are the the typedef and a bool for whether the typedef contains
-    /// a resource type.
+    /// a resource type. All must be added to the wasm:js/global interface.
     defined_types: RefCell<BTreeMap<String, (wit::TypeDef, /* has_resource */ bool)>>,
+    /// Callback types synthesized during generation. Keys are WIT names,
+    /// values are the "callback" and "callback impl" resource types that must
+    /// be imported from wasm:js/callbacks and exported by the guest
+    /// respectively.
+    callbacks: RefCell<BTreeMap<String, (wit::Resource, wit::Resource)>>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
@@ -44,6 +49,7 @@ impl<'a> Generator<'a> {
         Generator {
             defs,
             defined_types: BTreeMap::new().into(),
+            callbacks: BTreeMap::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
@@ -52,6 +58,18 @@ impl<'a> Generator<'a> {
         let defs = self.defs;
         let mut wit_global_interface = wit::Interface {
             name: "global".into(),
+            ..Default::default()
+        };
+        let mut wit_callbacks_interface = wit::Interface {
+            name: "callbacks".into(),
+            ..Default::default()
+        };
+        let mut world = wit::World {
+            name: names::identifier_to_label(global),
+            imports: vec![
+                wit::WorldItem::named("global"),
+                wit::WorldItem::named("callbacks"),
+            ],
             ..Default::default()
         };
 
@@ -146,23 +164,70 @@ impl<'a> Generator<'a> {
             r.members = wit_resource_funcs;
         }
 
-        // Sort and transfer all defined types to the wasm:js/global interface.
+        // Transfer all defined types to the wasm:js/global interface.
         for (td, _) in self.defined_types.borrow().values() {
             wit_global_interface.types.push(td.clone());
         }
-        wit_global_interface.types.sort_by(|a, b| {
-            a.name()
-                .to_ascii_lowercase()
-                .cmp(&b.name().to_ascii_lowercase())
+
+        // Add callback types to the wasm:js/callbacks interface and callback
+        // impls to the world's exports.
+        let mut callback_names: Vec<String> = Vec::new();
+        let mut callback_signature_type_names: BTreeSet<String> = BTreeSet::new();
+        for (name, (callback, callback_impl)) in self.callbacks.take() {
+            assert!(name == callback.name && name == callback_impl.name);
+            if self.defined_types.get_mut().contains_key(&name) {
+                self.diagnostics.borrow_mut().error(
+                    "type-conflict",
+                    &name,
+                    "a callback has the same name as another type",
+                );
+                continue;
+            }
+
+            // Also track which types were used by the callback impls.
+            for f in callback_impl.members.iter() {
+                for (_, param_type) in f.params.iter() {
+                    collect_type_names(param_type, &mut callback_signature_type_names);
+                }
+                if let Some(result_type) = &f.result {
+                    collect_type_names(result_type, &mut callback_signature_type_names);
+                }
+            }
+
+            wit_callbacks_interface
+                .types
+                .push(wit::TypeDef::Resource(callback));
+            world
+                .exports
+                .push(wit::WorldItem::TypeDef(wit::TypeDef::Resource(
+                    callback_impl,
+                )));
+            callback_names.push(name);
+        }
+
+        // The wasm:js/global interface must `use` all the callback types, and
+        // the world must `use` any types from `wasm:js/global` that appear in
+        // the callback impls' functions.
+        wit_global_interface.uses.push(wit::Use {
+            interface: "callbacks".into(),
+            names: callback_names.into_iter().map(|n| (n, None)).collect(),
+        });
+        world.uses.push(wit::Use {
+            interface: "global".into(),
+            names: callback_signature_type_names
+                .into_iter()
+                .map(|n| (n, None))
+                .collect(),
         });
 
-        let mut final_interfaces: Vec<wit::Interface> = Vec::new();
-        final_interfaces.push(wit_global_interface);
-
-        Some(wit::Package {
+        // Assemble the final package.
+        let mut p = wit::Package {
             name: "wasm:js".into(),
-            interfaces: final_interfaces,
-        })
+            interfaces: vec![wit_global_interface, wit_callbacks_interface],
+            worlds: vec![world],
+        };
+        p.sort();
+        Some(p)
     }
 
     // Return the WIT functions for a given interface or namespace.
@@ -363,7 +428,7 @@ impl<'a> Generator<'a> {
         ret: &Type,
         is_static: bool,
     ) -> Result<wit::Func, Unsupported> {
-        let params = self.params(args)?;
+        let params = self.params(args, Pos::Param)?;
         let ok_type = match ret {
             Type::Undefined => None,
             t => Some(self.type_to_wit(t, Pos::Result)?),
@@ -382,7 +447,7 @@ impl<'a> Generator<'a> {
 
     /// Return the WIT constructor for a (non-overloaded) WebIDL constructor.
     fn constructor(&self, owner: &str, args: &[Argument]) -> Result<wit::Func, Unsupported> {
-        let params = self.params(args)?;
+        let params = self.params(args, Pos::Param)?;
         let resource_type = self.defined_type(names::identifier_to_label(owner));
         assert!(resource_type.has_resource);
         Ok(wit::Func {
@@ -395,14 +460,119 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Return the WIT params for the arguments of an operation or constructor.
-    fn params(&self, args: &[Argument]) -> Result<Vec<(String, wit::Type)>, Unsupported> {
+    /// Return the WIT constructor shared by callbacks and callback impls.
+    fn callback_constructor(&self) -> wit::Func {
+        wit::Func {
+            name: "constructor".into(),
+            external_id: None,
+            annotations: wit::FuncAnnotations::constructor(),
+            params: vec![("rep".into(), self.scalar_type(wit::TypeKind::U64))],
+            result: None,
+            docs: "".into(), // TODO(docs)
+        }
+    }
+
+    /// Return the type for a WebIDL callback or callback interface. This does
+    /// not add the callback as a "defined type" because it will not live on
+    /// wasm:js/global, but instead tracks the callback and its impl for later.
+    fn callback_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
+        let label = names::identifier_to_label(ident);
+        let exists = self.callbacks.borrow().contains_key(&label);
+        if !exists {
+            // Save the callback's name and associated resource types for later.
+
+            // Callback params can take resource types as own instead of borrow,
+            // which is generally better for bindings, so we make the params use
+            // "result" mode. Sorry, can't think of a better name for that enum
+            // right now.
+            let (args, ret) = self.callback_signature(ident)?;
+            let params = self.params(args, Pos::Result)?;
+            let call_func = wit::Func {
+                name: "call".into(),
+                external_id: None,
+                annotations: wit::FuncAnnotations::method(false),
+                params,
+                result: Some(self.result_type(
+                    match ret {
+                        Type::Undefined => None,
+                        t => Some(self.type_to_wit(t, Pos::Result)?),
+                    },
+                    Some(self.error_type()),
+                )),
+                docs: "".into(), // TODO(docs)
+            };
+
+            let callback = wit::Resource {
+                name: label.clone(),
+                external_id: None,
+                parent: None,
+                members: vec![self.callback_constructor()],
+                docs: Vec::new(),
+            };
+            let callback_impl = wit::Resource {
+                name: label.clone(),
+                external_id: None,
+                parent: None,
+                members: vec![self.callback_constructor(), call_func],
+                docs: Vec::new(),
+            };
+
+            self.callbacks
+                .borrow_mut()
+                .insert(label.clone(), (callback, callback_impl));
+        }
+
+        let kind = match pos {
+            Pos::Param => wit::TypeKind::Borrow(label),
+            Pos::Result => wit::TypeKind::Defined(label),
+        };
+        Ok(wit::Type {
+            kind,
+            has_resource: true,
+        })
+    }
+
+    /// Abstracts over both callback functions and callback interfaces in
+    /// WebIDL to get the params / results.
+    fn callback_signature(
+        &self,
+        ident: &str,
+    ) -> Result<(&Vec<Argument<'a>>, &'a Type<'a>), Unsupported> {
+        if let Some(c) = self.defs.callbacks.get(ident) {
+            return Ok((&c.args, &c.ret));
+        }
+
+        let c = &self.defs.callback_interfaces[ident];
+        let op = c.members.iter().find_map(|m| match &m.kind {
+            MemberKind::Operation {
+                args,
+                ret,
+                is_static: false,
+                ..
+            } => Some((args, ret)),
+            _ => None,
+        });
+        match op {
+            Some(op) => Ok(op),
+            None => {
+                return Err(Unsupported::Unsupported(
+                    "callback interface with no operations".into(),
+                ));
+            }
+        }
+    }
+
+    /// Return the WIT params for the arguments of an operation, constructor,
+    /// or callback. Somewhat confusingly, you can pass [Pos::Result] if you
+    /// like; this will treat the param types as if they were in results, which
+    /// in practice just means resource values are owned instead of borrowed.
+    fn params(&self, args: &[Argument], pos: Pos) -> Result<Vec<(String, wit::Type)>, Unsupported> {
         let mut params: Vec<(String, wit::Type)> = Vec::new();
         for arg in args.iter() {
             if arg.variadic {
                 return Err(Unsupported::Unsupported("variadic arguments".into()));
             }
-            let mut ty = self.type_to_wit(&arg.ty, Pos::Param)?;
+            let mut ty = self.type_to_wit(&arg.ty, pos)?;
             // Handle optional args, but make sure we don't produce option<option<T>>.
             if arg.optional && !matches!(ty.kind, wit::TypeKind::Option(_)) {
                 ty = self.option_type(ty);
@@ -515,6 +685,14 @@ impl<'a> Generator<'a> {
                 Pos::Param => self.borrow_type(wit_name),
                 Pos::Result => self.defined_type(wit_name),
             });
+        }
+
+        // If the name corresponds to a callback, we must generate the required
+        // resource types per our callback convention.
+        if self.defs.callbacks.contains_key(ident)
+            || self.defs.callback_interfaces.contains_key(ident)
+        {
+            return self.callback_type(ident, pos);
         }
 
         // If the name corresponds to a typedef, we can choose to either
@@ -662,7 +840,7 @@ impl<'a> Generator<'a> {
             None => case_names.join("-or-"),
         };
         if pos == Pos::Result && has_resource {
-            union_name.push_str("-result");
+            union_name.push_str("-own");
         }
         self.define_type(
             wit::TypeDef::Union {
@@ -791,6 +969,31 @@ impl<'a> Generator<'a> {
 enum Pos {
     Param,
     Result,
+}
+
+/// Collects the names of all defined types referenced by a WIT type.
+fn collect_type_names(t: &wit::Type, out: &mut BTreeSet<String>) {
+    use wit::TypeKind as TK;
+
+    match &t.kind {
+        TK::List(t) | TK::Option(t) => collect_type_names(t, out),
+        TK::Result(v, e) => {
+            if let Some(v) = v {
+                collect_type_names(v, out);
+            }
+            if let Some(e) = e {
+                collect_type_names(e, out);
+            }
+        }
+        TK::Map(k, v) => {
+            collect_type_names(k, out);
+            collect_type_names(v, out);
+        }
+        TK::Defined(n) | TK::Borrow(n) => {
+            out.insert(n.clone());
+        }
+        _ => {}
+    }
 }
 
 /// Derives a WIT name from a WIT type for the members of a WebIDL union.

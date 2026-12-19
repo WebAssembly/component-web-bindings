@@ -68,45 +68,94 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
     for i in &p.interfaces {
         writeln!(w)?;
         writeln!(w, "interface {} {{", Id(&i.name))?;
+        for u in i.uses.iter() {
+            emit_use(w, u)?;
+        }
         for t in i.types.iter() {
-            match t {
-                wit::TypeDef::Resource(resource) => {
-                    if resource.members.len() == 0 {
-                        writeln!(w, "  resource {} {{}}", Id(&resource.name))?;
-                    } else {
-                        writeln!(w, "  resource {} {{", Id(&resource.name))?;
-                        for f in resource.members.iter() {
-                            write!(w, "    ")?;
-                            emit_func(w, f)?;
-                        }
-                        writeln!(w, "  }}")?;
-                    }
-                }
-                wit::TypeDef::Record { .. } => todo!(),
-                wit::TypeDef::Enum { .. } => todo!(),
-                wit::TypeDef::Alias { .. } => todo!(),
-                wit::TypeDef::Union {
-                    name,
-                    cases,
-                    docs: _,
-                } => {
-                    writeln!(w, "  union {} {{", Id(name))?;
-                    for case in cases.iter() {
-                        write!(w, "    {}(", Id(&case.name))?;
-                        emit_type(w, &case.ty)?;
-                        writeln!(w, "),")?;
-                    }
-                    writeln!(w, "  }}")?;
-                }
-            }
+            emit_typedef(w, "", t)?;
         }
         for f in i.funcs.iter() {
             emit_func(w, f)?;
         }
         writeln!(w, "}}")?;
     }
+    for world in &p.worlds {
+        writeln!(w)?;
+        writeln!(w, "world {} {{", Id(&world.name))?;
+        for u in world.uses.iter() {
+            emit_use(w, u)?;
+        }
+        for item in world.imports.iter() {
+            emit_world_item(w, "import", item)?;
+        }
+        for item in world.exports.iter() {
+            emit_world_item(w, "export", item)?;
+        }
+        writeln!(w, "}}")?;
+    }
     writeln!(w)?;
 
+    Ok(())
+}
+
+fn emit_world_item(w: &mut impl Write, keyword: &str, item: &wit::WorldItem) -> Result<()> {
+    match item {
+        wit::WorldItem::Named {
+            name,
+            external_id: _,
+        } => writeln!(w, "  {} {};", keyword, Id(name))?,
+        wit::WorldItem::TypeDef(def) => emit_typedef(w, &format!("{keyword} "), def)?,
+    }
+    Ok(())
+}
+
+/// Emits a type definition. `prefix` goes before the keyword, e.g. "export ".
+fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()> {
+    match t {
+        wit::TypeDef::Resource(r) => {
+            if r.members.len() == 0 {
+                writeln!(w, "  {}resource {} {{}}", prefix, Id(&r.name))?;
+            } else {
+                writeln!(w, "  {}resource {} {{", prefix, Id(&r.name))?;
+                for f in r.members.iter() {
+                    write!(w, "    ")?;
+                    emit_func(w, f)?;
+                }
+                writeln!(w, "  }}")?;
+            }
+        }
+        wit::TypeDef::Record { .. } => todo!(),
+        wit::TypeDef::Enum { .. } => todo!(),
+        wit::TypeDef::Alias { .. } => todo!(),
+        wit::TypeDef::Union {
+            name,
+            cases,
+            docs: _,
+        } => {
+            writeln!(w, "  {}union {} {{", prefix, Id(name))?;
+            for case in cases.iter() {
+                write!(w, "    {}(", Id(&case.name))?;
+                emit_type(w, &case.ty)?;
+                writeln!(w, "),")?;
+            }
+            writeln!(w, "  }}")?;
+        }
+    }
+    Ok(())
+}
+
+fn emit_use(w: &mut impl Write, u: &wit::Use) -> Result<()> {
+    write!(w, "  use {}.{{", Id(&u.interface))?;
+    for (i, (name, alias)) in u.names.iter().enumerate() {
+        if i > 0 {
+            write!(w, ", ")?;
+        }
+        write!(w, "{}", Id(name))?;
+        if let Some(alias) = alias {
+            write!(w, " as {}", Id(alias))?;
+        }
+    }
+    writeln!(w, "}};")?;
     Ok(())
 }
 

@@ -235,7 +235,6 @@ pub struct Callback<'src> {
     pub name: &'src str,
     pub ret: Type<'src>,
     pub args: Vec<Argument<'src>>,
-    pub constructor: bool,
 }
 
 #[derive(Debug, Default)]

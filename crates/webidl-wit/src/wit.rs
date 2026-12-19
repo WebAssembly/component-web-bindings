@@ -141,6 +141,13 @@ pub struct Use {
     pub names: Vec<(String, Option<String>)>,
 }
 
+impl Use {
+    pub fn sort(&mut self) {
+        self.names
+            .sort_by_cached_key(|(n, _)| n.to_ascii_lowercase());
+    }
+}
+
 /// ```wit
 /// // Some doc comment
 /// interface types {
@@ -164,21 +171,86 @@ pub struct Interface {
     pub funcs: Vec<Func>,
 }
 
-#[derive(Clone, Debug)]
-pub struct WorldItem {
-    pub name: String,
-    pub external_id: Option<String>,
+impl Interface {
+    pub fn sort(&mut self) {
+        for u in &mut self.uses {
+            u.sort();
+        }
+        self.uses
+            .sort_by_cached_key(|u| u.interface.to_ascii_lowercase());
+        self.types
+            .sort_by_cached_key(|t| t.name().to_ascii_lowercase());
+        self.funcs
+            .sort_by_cached_key(|f| f.name.to_ascii_lowercase());
+    }
 }
 
 #[derive(Clone, Debug)]
+pub enum WorldItem {
+    /// e.g. `import global;`.
+    Named {
+        name: String,
+        external_id: Option<String>,
+    },
+    /// e.g. `export resource { ... }`. This is not actually supported yet in
+    /// WIT, but will be soon enough, if I have my way!!
+    TypeDef(TypeDef),
+}
+
+impl WorldItem {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self::Named {
+            name: name.into(),
+            external_id: None,
+        }
+    }
+
+    pub fn name(&self) -> &String {
+        match self {
+            WorldItem::Named { name, .. } => name,
+            WorldItem::TypeDef(type_def) => type_def.name(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct World {
     pub name: String,
+    pub uses: Vec<Use>,
     pub imports: Vec<WorldItem>,
     pub exports: Vec<WorldItem>,
+}
+
+impl World {
+    pub fn sort(&mut self) {
+        for u in &mut self.uses {
+            u.sort();
+        }
+        self.imports
+            .sort_by_cached_key(|i| i.name().to_ascii_lowercase());
+        self.exports
+            .sort_by_cached_key(|e| e.name().to_ascii_lowercase());
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Package {
     pub name: String,
     pub interfaces: Vec<Interface>,
+    pub worlds: Vec<World>,
+}
+
+impl Package {
+    pub fn sort(&mut self) {
+        for interface in &mut self.interfaces {
+            interface.sort();
+        }
+        for world in &mut self.worlds {
+            world.sort();
+        }
+
+        // We don't sort the interfaces / worlds relative to each other because
+        // we want to be able to control that in the generator, if only for
+        // aesthetic purposes.
+    }
 }

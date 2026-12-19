@@ -70,6 +70,7 @@ impl<'src> Builder<'src> {
     fn definition(&mut self, def: &Definition<'src>, diagnostics: &mut DiagnosticsBuilder) {
         match def {
             Definition::Callback(d) => {
+                assert!(d.constructor.is_none(), "nonstandard WebIDL");
                 insert(
                     &mut self.defs.callbacks,
                     d.identifier.0,
@@ -77,7 +78,6 @@ impl<'src> Builder<'src> {
                         name: &d.identifier.0,
                         ret: return_type(&d.return_type),
                         args: arguments(&d.arguments.body.list),
-                        constructor: d.constructor.is_some(),
                     },
                     diagnostics,
                 );
