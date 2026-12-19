@@ -75,7 +75,7 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
             emit_typedef(w, "", t)?;
         }
         for f in i.funcs.iter() {
-            emit_func(w, "", f)?;
+            emit_func(w, "  ", f)?;
         }
         writeln!(w, "}}")?;
     }

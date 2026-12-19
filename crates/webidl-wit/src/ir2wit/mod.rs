@@ -155,13 +155,55 @@ impl<'a> Generator<'a> {
                 .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
                 .collect();
 
-            let wit_resource_funcs = self.members(interface.name, &exposed_members);
+            let wit_resource_funcs =
+                self.members(interface.name, &exposed_members, Owner::Resource);
             let Some((wit::TypeDef::Resource(r), _)) =
                 self.defined_types.get_mut().get_mut(&wit_name.label)
             else {
                 unreachable!("{} should be a defined resource type", wit_name.label);
             };
             r.members = wit_resource_funcs;
+        }
+
+        // Also convert WebIDL namespaces to WIT interfaces.
+        let mut wit_interfaces_from_namespaces: Vec<wit::Interface> = Vec::new();
+        for (_, namespace) in &defs.namespaces {
+            if !namespace.ext.exposure().exposed(&global_names) {
+                continue;
+            }
+            let exposed_members: Vec<&Member> = namespace
+                .members
+                .iter()
+                .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
+                .collect();
+            let wit_funcs = self.members(namespace.name, &exposed_members, Owner::Namespace);
+            if wit_funcs.is_empty() {
+                self.diagnostics.borrow_mut().dropped(
+                    "empty-namespace",
+                    namespace.name,
+                    "namespace has no supported members",
+                );
+                continue;
+            }
+
+            // All defined types must be `use`'d from the global.
+            let mut type_names: BTreeSet<String> = BTreeSet::new();
+            collect_type_names_for_funcs(&mut type_names, wit_funcs.iter());
+
+            let label = names::identifier_to_label(namespace.name);
+            wit_interfaces_from_namespaces.push(wit::Interface {
+                name: label.clone(),
+                uses: vec![wit::Use {
+                    interface: "global".into(),
+                    names: type_names.into_iter().map(|n| (n, None)).collect(),
+                }],
+                funcs: wit_funcs,
+                ..Default::default()
+            });
+            world.imports.push(wit::WorldItem::Named {
+                name: label,
+                external_id: Some(format!("wasm:js/global/{}", namespace.name)),
+            });
         }
 
         // Transfer all defined types to the wasm:js/global interface.
@@ -221,9 +263,11 @@ impl<'a> Generator<'a> {
         });
 
         // Assemble the final package.
+        let mut interfaces = vec![wit_global_interface, wit_callbacks_interface];
+        interfaces.extend(wit_interfaces_from_namespaces);
         let mut p = wit::Package {
             name: "wasm:js".into(),
-            interfaces: vec![wit_global_interface, wit_callbacks_interface],
+            interfaces,
             worlds: vec![world],
         };
         p.sort();
@@ -231,7 +275,7 @@ impl<'a> Generator<'a> {
     }
 
     // Return the WIT functions for a given interface or namespace.
-    fn members(&self, owner: &str, members: &[&Member]) -> Vec<wit::Func> {
+    fn members(&self, owner: &str, members: &[&Member], owner_kind: Owner) -> Vec<wit::Func> {
         // Count overloaded operations up front so we can more efficiently
         // handle overloads below.
         let mut operation_counts: HashMap<&str, usize> = HashMap::new();
@@ -386,7 +430,11 @@ impl<'a> Generator<'a> {
                         continue;
                     }
 
-                    match self.operation(name, args, ret, *is_static) {
+                    let annotations = match owner_kind {
+                        Owner::Resource => wit::FuncAnnotations::method(*is_static),
+                        Owner::Namespace => wit::FuncAnnotations::default(),
+                    };
+                    match self.operation(name, args, ret, annotations) {
                         Ok(f) => wit_funcs.push(f),
                         Err(e) => {
                             self.diagnostics
@@ -429,7 +477,7 @@ impl<'a> Generator<'a> {
         name: &str,
         args: &[Argument],
         ret: &Type,
-        is_static: bool,
+        annotations: wit::FuncAnnotations,
     ) -> Result<wit::Func, Unsupported> {
         let params = self.params(args, Pos::Param)?;
         let ok_type = match ret {
@@ -441,7 +489,7 @@ impl<'a> Generator<'a> {
         Ok(wit::Func {
             name: wit_name.label,
             external_id: wit_name.external_id,
-            annotations: wit::FuncAnnotations::method(is_static),
+            annotations,
             params,
             result: Some(self.result_type(ok_type, Some(self.error_type()))),
             docs: "".into(), // TODO(docs)
@@ -969,9 +1017,29 @@ impl<'a> Generator<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum Owner {
+    Resource,
+    Namespace,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Pos {
     Param,
     Result,
+}
+
+fn collect_type_names_for_funcs<'a>(
+    out: &mut BTreeSet<String>,
+    funcs: impl IntoIterator<Item = &'a wit::Func>,
+) {
+    for f in funcs {
+        for (_, param_type) in f.params.iter() {
+            collect_type_names(param_type, out);
+        }
+        if let Some(result_type) = &f.result {
+            collect_type_names(result_type, out);
+        }
+    }
 }
 
 /// Collects the names of all defined types referenced by a WIT type.
