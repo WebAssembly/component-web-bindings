@@ -263,6 +263,9 @@ impl<'a> Generator<'a> {
             }
 
             match &m.kind {
+                /*
+                Constants are disabled for now.
+
                 // Constants map to static getters. In principle, bindings can
                 // ignore the WIT definition if they have their own definition
                 // for the constant.
@@ -286,7 +289,7 @@ impl<'a> Generator<'a> {
                         docs: "".into(), // TODO(docs)
                     });
                 }
-
+                */
                 // Attributes map to component getters (and setters, depending
                 // on readonly).
                 MemberKind::Attribute {

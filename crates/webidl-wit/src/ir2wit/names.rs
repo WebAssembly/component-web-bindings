@@ -21,7 +21,7 @@ pub fn identifier_to_name(ident: &str, case: Case) -> Name {
         Case::Camel => camel_case(&label),
         Case::Pascal => pascal_case(&label),
     };
-    let external_id = (round_trip != label).then_some(ident.to_string());
+    let external_id = (round_trip != ident).then_some(ident.to_string());
     Name { label, external_id }
 }
 

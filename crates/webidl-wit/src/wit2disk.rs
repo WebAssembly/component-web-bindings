@@ -75,7 +75,7 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
             emit_typedef(w, "", t)?;
         }
         for f in i.funcs.iter() {
-            emit_func(w, f)?;
+            emit_func(w, "", f)?;
         }
         writeln!(w, "}}")?;
     }
@@ -100,10 +100,10 @@ pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
 
 fn emit_world_item(w: &mut impl Write, keyword: &str, item: &wit::WorldItem) -> Result<()> {
     match item {
-        wit::WorldItem::Named {
-            name,
-            external_id: _,
-        } => writeln!(w, "  {} {};", keyword, Id(name))?,
+        wit::WorldItem::Named { name, external_id } => {
+            emit_external_id(w, "  ", external_id)?;
+            writeln!(w, "  {} {};", keyword, Id(name))?;
+        }
         wit::WorldItem::TypeDef(def) => emit_typedef(w, &format!("{keyword} "), def)?,
     }
     Ok(())
@@ -113,13 +113,13 @@ fn emit_world_item(w: &mut impl Write, keyword: &str, item: &wit::WorldItem) -> 
 fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()> {
     match t {
         wit::TypeDef::Resource(r) => {
+            emit_external_id(w, "  ", &r.external_id)?;
             if r.members.len() == 0 {
                 writeln!(w, "  {}resource {} {{}}", prefix, Id(&r.name))?;
             } else {
                 writeln!(w, "  {}resource {} {{", prefix, Id(&r.name))?;
                 for f in r.members.iter() {
-                    write!(w, "    ")?;
-                    emit_func(w, f)?;
+                    emit_func(w, "    ", f)?;
                 }
                 writeln!(w, "  }}")?;
             }
@@ -159,7 +159,16 @@ fn emit_use(w: &mut impl Write, u: &wit::Use) -> Result<()> {
     Ok(())
 }
 
-fn emit_func(w: &mut impl Write, f: &wit::Func) -> Result<()> {
+fn emit_external_id(w: &mut impl Write, indent: &str, id: &Option<String>) -> Result<()> {
+    if let Some(id) = id {
+        writeln!(w, "{indent}@external-id(\"{id}\")")?;
+    }
+    Ok(())
+}
+
+fn emit_func(w: &mut impl Write, indent: &str, f: &wit::Func) -> Result<()> {
+    emit_external_id(w, indent, &f.external_id)?;
+    write!(w, "{indent}")?;
     let static_str = match f.annotations.static_ {
         true => "static ",
         false => "",
