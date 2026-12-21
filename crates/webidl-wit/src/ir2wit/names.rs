@@ -67,9 +67,69 @@ pub fn identifier_to_label(ident: &str) -> String {
     // HTMLFoo -> [HTMLF, oo] -> [HTML, Foo]
     // box2D -> [box, 2, D] -> [box, 2D]
     // GPUOrigin2DDict -> [GPUO, rigin, 2, DD, ict] -> [GPU, Origin, 2D, Dict]
+    // p256dh -> [p, 256, dh] -> [p256dh]
+    // FLOAT_MAT2x3 -> [FLOAT, MAT, 2, x, 3] -> [FLOAT, MAT, 2x3]
+    // uniform1fv -> [uniform, 1, fv] -> [uniform, 1fv]
     //
     // Fragments are only merged or adjusted when they touch, so separators
     // like `_` and `-` always remain boundaries.
+
+    // Certain known tokens are always kept whole, provided they start and end
+    // on fragment boundaries.
+    const KNOWN_TOKENS: &[&str] = &["s3tc", "p256dh"];
+    for token in KNOWN_TOKENS {
+        let mut i = 0;
+        while i < fragments.len() {
+            let start = fragments[i].start;
+            if ident[start..].starts_with(token) {
+                let end = start + token.len();
+                let mut j = i;
+                while fragments[j].end < end
+                    && j + 1 < fragments.len()
+                    && fragments[j].end == fragments[j + 1].start
+                {
+                    j += 1;
+                }
+                if fragments[j].end == end {
+                    fragments[i].end = end;
+                    fragments.drain(i + 1..=j);
+                }
+            }
+            i += 1;
+        }
+    }
+
+    // Dimensions like "2x3" or "10x10" are kept together (common in WebGL).
+    let mut i = 0;
+    while i + 2 < fragments.len() {
+        let (a, x, b) = (&fragments[i], &fragments[i + 1], &fragments[i + 2]);
+        if raw[a.start].is_ascii_digit()
+            && &ident[x.clone()] == "x"
+            && raw[b.start].is_ascii_digit()
+            && a.end == x.start
+            && x.end == b.start
+        {
+            fragments[i].end = fragments[i + 2].end;
+            fragments.drain(i + 1..=i + 2);
+        }
+        i += 1;
+    }
+
+    // WebGL type suffixes like "fv" or "ui" are joined to a preceding number,
+    // e.g. uniform4fv or uniformMatrix3x4fv.
+    const GL_SUFFIXES: &[&str] = &["f", "fv", "i", "iv", "ui", "uiv"];
+    let mut i = 0;
+    while i + 1 < fragments.len() {
+        let (cur, next) = (fragments[i].clone(), fragments[i + 1].clone());
+        if raw[cur.end - 1].is_ascii_digit()
+            && cur.end == next.start
+            && GL_SUFFIXES.contains(&&ident[next.clone()])
+        {
+            fragments[i].end = next.end;
+            fragments.remove(i + 1);
+        }
+        i += 1;
+    }
 
     // A single digit is joined with any following "D" or "d" due to the number
     // of APIs with "2D" or "3d" etc. This works even for cases like "2DDict".
@@ -174,13 +234,19 @@ mod tests {
             ("WebGL2RenderingContext", "web-GL-2-rendering-context"),
             ("texImage2D", "tex-image-2D"),
             ("URL", "URL"),
+            ("cp1x", "cp-1-x"),
             ("scale3dSelf", "scale-3d-self"),
-            ("uniform1fv", "uniform-1-fv"),
             ("margin-top", "margin-top"),
+            ("uniform1fv", "uniform-1fv"),
+            ("vertexAttrib2fv", "vertex-attrib-2fv"),
+            ("vertexAttribI4iv", "vertex-attrib-I-4iv"),
+            ("uniformMatrix3x4fv", "uniform-matrix-3x4fv"),
+            ("FLOAT_MAT2x3", "FLOAT-MAT-2x3"),
             (
                 "WEBGL_compressed_texture_s3tc",
-                "WEBGL-compressed-texture-s-3-tc",
+                "WEBGL-compressed-texture-s3tc",
             ),
+            ("p256dh", "p256dh"),
             ("EXT_texture_norm16", "EXT-texture-norm-16"),
             ("GPUOrigin2DDict", "GPU-origin-2D-dict"),
             ("make123DeliciousPizzas", "make-123-delicious-pizzas"),
