@@ -369,7 +369,7 @@ impl<'a> Generator<'a> {
                         docs: "".into(), // TODO(docs)
                     });
                     if !readonly {
-                        let wit_type_param = match self.type_to_wit(ty, Pos::Param) {
+                        let wit_type_param = match self.type_to_wit(ty, Pos::Param { own: true }) {
                             Ok(t) => t,
                             Err(e) => {
                                 self.diagnostics.borrow_mut().dropped(
@@ -504,7 +504,7 @@ impl<'a> Generator<'a> {
             None => args,
         };
 
-        let fixed_params = self.params(fixed_args, Pos::Param)?;
+        let fixed_params = self.params(fixed_args, Pos::Param { own: false })?;
         let ok_type = match ret {
             Type::Undefined => None,
             t => Some(self.type_to_wit(t, Pos::Result)?),
@@ -527,7 +527,7 @@ impl<'a> Generator<'a> {
             ));
         };
 
-        let variadic_type = self.type_to_wit(&variadic_arg.ty, Pos::Param)?;
+        let variadic_type = self.type_to_wit(&variadic_arg.ty, Pos::Param { own: false })?;
         let variadic_label = names::identifier_to_label(variadic_arg.name);
         let mut funcs: Vec<wit::Func> = Vec::new();
         for count in 0..=MAX_VARIADIC_ARGS {
@@ -549,7 +549,7 @@ impl<'a> Generator<'a> {
 
     /// Return the WIT constructor for a (non-overloaded) WebIDL constructor.
     fn constructor(&self, owner: &str, args: &[Argument]) -> Result<wit::Func, Unsupported> {
-        let params = self.params(args, Pos::Param)?;
+        let params = self.params(args, Pos::Param { own: false })?;
         let resource_type = self.defined_type(names::identifier_to_label(owner));
         assert!(resource_type.has_resource);
         Ok(wit::Func {
@@ -625,8 +625,8 @@ impl<'a> Generator<'a> {
         }
 
         let kind = match pos {
-            Pos::Param => wit::TypeKind::Borrow(label),
-            Pos::Result => wit::TypeKind::Defined(label),
+            Pos::Param { own: false } => wit::TypeKind::Borrow(label),
+            Pos::Param { own: true } | Pos::Result => wit::TypeKind::Defined(label),
         };
         Ok(wit::Type {
             kind,
@@ -728,7 +728,9 @@ impl<'a> Generator<'a> {
                 return Err(Unsupported::Unsupported("async_sequence".into()));
             }
             Type::Record(k, v) => match pos {
-                Pos::Param => return Err(Unsupported::UnsupportedAsParam("record<K, V>".into())),
+                Pos::Param { .. } => {
+                    return Err(Unsupported::UnsupportedAsParam("record<K, V>".into()));
+                }
                 Pos::Result => self.map_type(self.type_to_wit(k, pos)?, self.type_to_wit(v, pos)?),
             },
             Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
@@ -771,7 +773,7 @@ impl<'a> Generator<'a> {
             // TODO: See if these are actually returned and see if we need to
             // improve the ergonomics of those APIs.
             _ if WELL_KNOWN_TYPEDEFS.contains(&ident) => match pos {
-                Pos::Param => return Ok(self.scalar_list_type(TK::U8)),
+                Pos::Param { .. } => return Ok(self.scalar_list_type(TK::U8)),
                 Pos::Result => return Err(Unsupported::UnsupportedAsResult(ident.into())),
             },
 
@@ -780,11 +782,11 @@ impl<'a> Generator<'a> {
             // result maps to list<u8> just fine. Ditto for Float16Array with
             // list<f32>.
             "Uint8ClampedArray" => match pos {
-                Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
+                Pos::Param { .. } => return Err(Unsupported::UnsupportedAsParam(ident.into())),
                 Pos::Result => return Ok(self.scalar_list_type(TK::U8)),
             },
             "Float16Array" => match pos {
-                Pos::Param => return Err(Unsupported::UnsupportedAsParam(ident.into())),
+                Pos::Param { .. } => return Err(Unsupported::UnsupportedAsParam(ident.into())),
                 Pos::Result => return Ok(self.scalar_list_type(TK::F32)),
             },
 
@@ -842,8 +844,8 @@ impl<'a> Generator<'a> {
             return None;
         }
         Some(match pos {
-            Pos::Param => self.borrow_type(wit_name),
-            Pos::Result => self.defined_type(wit_name),
+            Pos::Param { own: false } => self.borrow_type(wit_name),
+            Pos::Param { own: true } | Pos::Result => self.defined_type(wit_name),
         })
     }
 
@@ -998,7 +1000,7 @@ impl<'a> Generator<'a> {
                 .collect::<Vec<&str>>()
                 .join("-or-"),
         };
-        if pos == Pos::Result && has_resource {
+        if pos != (Pos::Param { own: false }) && has_resource {
             union_name.push_str("-own");
         }
         self.define_type(
@@ -1113,7 +1115,8 @@ impl<'a> Generator<'a> {
             Type::Named(n) if !WELL_KNOWN_TYPEDEFS.contains(n) => match self.defs.typedefs.get(n) {
                 Some(target) => {
                     assert!(
-                        self.typedef_override(n, Pos::Param).is_none(), // NOTE: pos doesn't actually matter, we just need to check the Some-ness
+                        self.typedef_override(n, Pos::Param { own: false })
+                            .is_none(), // NOTE: pos doesn't actually matter, we just need to check the Some-ness
                         "overridden typedef {n} cannot be flattened into a union",
                     );
                     self.flatten_union(target, out, nullable)
@@ -1142,7 +1145,10 @@ fn metadata_owner(owner: &str, owner_kind: Owner) -> (String, Option<String>) {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pos {
-    Param,
+    Param {
+        /// Whether to pass resources as `own` instead of `borrow`.
+        own: bool,
+    },
     Result,
 }
 
