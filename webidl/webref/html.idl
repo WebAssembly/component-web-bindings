@@ -1838,7 +1838,7 @@ interface Origin {
  LegacyUnenumerableNamedProperties]
 interface Window : EventTarget {
   // the current browsing context
-  [LegacyUnforgeable] readonly attribute WindowProxy window;
+  // [LegacyUnforgeable] readonly attribute WindowProxy window;
   [Replaceable] readonly attribute WindowProxy self;
   [LegacyUnforgeable] readonly attribute Document document;
   attribute DOMString name;

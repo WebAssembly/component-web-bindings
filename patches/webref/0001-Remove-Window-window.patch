@@ -1,0 +1,13 @@
+diff --git a/webidl/webref/html.idl b/webidl/webref/html.idl
+index d43d445..74f4d98 100644
+--- a/webidl/webref/html.idl
++++ b/webidl/webref/html.idl
+@@ -1838,7 +1838,7 @@ interface Origin {
+  LegacyUnenumerableNamedProperties]
+ interface Window : EventTarget {
+   // the current browsing context
+-  [LegacyUnforgeable] readonly attribute WindowProxy window;
++  // [LegacyUnforgeable] readonly attribute WindowProxy window;
+   [Replaceable] readonly attribute WindowProxy self;
+   [LegacyUnforgeable] readonly attribute Document document;
+   attribute DOMString name;
