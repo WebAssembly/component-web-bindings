@@ -45,6 +45,8 @@ struct Generator<'a> {
     callbacks: RefCell<BTreeMap<String, (wit::Resource, wit::Resource)>>,
     /// Variadic operations that were unrolled, for the metadata file.
     variadics: RefCell<Vec<metadata::Variadic>>,
+    /// Constants, for the metadata file.
+    constants: RefCell<Vec<metadata::Constant>>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
@@ -55,6 +57,7 @@ impl<'a> Generator<'a> {
             defined_types: BTreeMap::new().into(),
             callbacks: BTreeMap::new().into(),
             variadics: Vec::new().into(),
+            constants: Vec::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
@@ -278,6 +281,7 @@ impl<'a> Generator<'a> {
         p.sort();
         let metadata = metadata::Metadata {
             variadics: self.variadics.take(),
+            constants: self.constants.take(),
         };
         Some((p, metadata))
     }
@@ -315,33 +319,28 @@ impl<'a> Generator<'a> {
             }
 
             match &m.kind {
-                /*
-                Constants are disabled for now.
-
-                // Constants map to static getters. In principle, bindings can
-                // ignore the WIT definition if they have their own definition
-                // for the constant.
-                MemberKind::Const { name, ty, value: _ } => {
-                    let wit_name = names::identifier_to_name(*name, Case::Camel);
-                    let wit_type = match self.type_to_wit(ty, Pos::Result) {
-                        Ok(t) => t,
-                        Err(e) => {
-                            self.diagnostics
-                                .borrow_mut()
-                                .dropped(e.kind(), item, e.to_string());
-                            continue;
-                        }
+                // Constants go into the metadata file instead of WIT so that
+                // they can be emitted in bindings as true native constants.
+                MemberKind::Const { name, ty, value } => {
+                    // All WebIDL constants in practice are integers in
+                    // decimal or hex.
+                    let parsed = match value.strip_prefix("0x") {
+                        Some(hex) => i64::from_str_radix(hex, 16),
+                        None => value.parse::<i64>(),
                     };
-                    wit_funcs.push(wit::Func {
-                        name: wit_name.label,
-                        external_id: wit_name.external_id,
-                        annotations: wit::FuncAnnotations::getter(true),
-                        params: Vec::new(),
-                        result: Some(wit_type),
-                        docs: "".into(), // TODO(docs)
+                    let value = parsed.unwrap_or_else(|_| {
+                        panic!("unsupported constant value {value} for {item}")
+                    });
+                    let (interface, resource) = metadata_owner(owner, owner_kind);
+                    self.constants.borrow_mut().push(metadata::Constant {
+                        interface,
+                        resource,
+                        name: names::identifier_to_label(name),
+                        ty: self.const_type(ty).into(),
+                        value,
                     });
                 }
-                */
+
                 // Attributes map to component getters (and setters, depending
                 // on readonly).
                 MemberKind::Attribute {
@@ -446,12 +445,7 @@ impl<'a> Generator<'a> {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
                             if is_variadic {
-                                let (interface, resource) = match owner_kind {
-                                    Owner::Resource => {
-                                        ("global".into(), Some(names::identifier_to_label(owner)))
-                                    }
-                                    Owner::Namespace => (names::identifier_to_label(owner), None),
-                                };
+                                let (interface, resource) = metadata_owner(owner, owner_kind);
                                 self.variadics.borrow_mut().push(metadata::Variadic {
                                     interface,
                                     resource,
@@ -688,6 +682,23 @@ impl<'a> Generator<'a> {
             params.push((names::identifier_to_label(arg.name), ty));
         }
         Ok(params)
+    }
+
+    /// Because WebIDL constants are not actually mapped to JS functions, we
+    /// can map straight from the WebIDL type to the most appropriate WIT type.
+    fn const_type(&self, t: &Type) -> &'static str {
+        match t {
+            Type::Byte => "s8",
+            Type::Octet => "u8",
+            Type::Short => "s16",
+            Type::UnsignedShort => "u16",
+            Type::Long => "s32",
+            Type::UnsignedLong => "u32",
+            Type::LongLong => "s64",
+            Type::UnsignedLongLong => "u64",
+            Type::Named(n) => self.const_type(&self.defs.typedefs[n]),
+            t => panic!("unsupported constant type {t:?}"),
+        }
     }
 
     fn type_to_wit(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
@@ -1077,6 +1088,15 @@ impl<'a> Generator<'a> {
 enum Owner {
     Resource,
     Namespace,
+}
+
+/// Returns the WIT interface and resource (if any) for a member of the given
+/// WebIDL interface or namespace, for use in the metadata.
+fn metadata_owner(owner: &str, owner_kind: Owner) -> (String, Option<String>) {
+    match owner_kind {
+        Owner::Resource => ("global".into(), Some(names::identifier_to_label(owner))),
+        Owner::Namespace => (names::identifier_to_label(owner), None),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

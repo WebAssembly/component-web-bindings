@@ -8,6 +8,9 @@ pub struct Metadata {
     /// Operations that were variadic in WebIDL and have been unrolled into
     /// `name-0` through `name-N`.
     pub variadics: Vec<Variadic>,
+    /// WebIDL constants, which are not emitted to WIT so that bindings can
+    /// emit language-native constants instead.
+    pub constants: Vec<Constant>,
 }
 
 #[derive(Serialize)]
@@ -19,4 +22,21 @@ pub struct Variadic {
     pub resource: Option<String>,
     /// The base name of the function before unrolling, e.g. `before`.
     pub name: String,
+}
+
+#[derive(Serialize)]
+pub struct Constant {
+    /// The WIT interface the constant belongs to, e.g. `global`.
+    pub interface: String,
+    /// The resource the constant belongs to, if any, e.g. `node`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    /// The name of the constant, e.g. `ELEMENT-NODE`.
+    pub name: String,
+    /// The WIT type of the constant, e.g. `u16`.
+    #[serde(rename = "type")]
+    pub ty: String,
+    /// The value of the constant. All WebIDL constants are integers in
+    /// practice.
+    pub value: i64,
 }
