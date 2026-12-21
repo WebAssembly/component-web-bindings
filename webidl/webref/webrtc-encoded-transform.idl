@@ -40,8 +40,9 @@ dictionary RTCRtpSFrameEncryptorOptions : SFrameTransformOptions {
     SFrameType type = "per-frame";
 };
 
-typedef [EnforceRange] unsigned long long SmallCryptoKeyID;
-typedef (SmallCryptoKeyID or bigint) CryptoKeyID;
+// typedef [EnforceRange] unsigned long long SmallCryptoKeyID;
+// typedef (SmallCryptoKeyID or bigint) CryptoKeyID;
+typedef bigint CryptoKeyID;
 
 interface mixin SFrameEncryptorManager {
     Promise<undefined> setEncryptionKey(CryptoKey key, CryptoKeyID keyId);

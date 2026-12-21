@@ -1,0 +1,13 @@
+diff --git a/webidl/webref/html.idl b/webidl/webref/html.idl
+index 74f4d98..b8483fc 100644
+--- a/webidl/webref/html.idl
++++ b/webidl/webref/html.idl
+@@ -117,7 +117,7 @@ interface HTMLElement : Element {
+   [CEReactions] attribute DOMString dir;
+ 
+   // user interaction
+-  [CEReactions] attribute (boolean or unrestricted double or DOMString)? hidden;
++  [CEReactions] attribute (boolean or /* unrestricted double or */ DOMString)? hidden;
+   [CEReactions, Reflect] attribute boolean inert;
+   undefined click();
+   [CEReactions, Reflect] attribute DOMString accessKey;

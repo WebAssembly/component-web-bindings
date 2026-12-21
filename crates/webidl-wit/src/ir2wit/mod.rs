@@ -748,7 +748,7 @@ impl<'a> Generator<'a> {
     fn named_webidl_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
         use wit::TypeKind as TK;
 
-        // Early-out with several well-known named WebIDL types
+        // Early-out with several well-known named WebIDL types.
         match ident {
             // Typed arrays map to component numeric lists
             "Int8Array" => return Ok(self.scalar_list_type(TK::S8)),
@@ -793,17 +793,8 @@ impl<'a> Generator<'a> {
             _ => {}
         }
 
-        // If the name corresponds to a resource type, we can use it but must
-        // be mindful of borrow vs. own in params vs. results.
-        let wit_name = names::identifier_to_label(ident);
-        if matches!(
-            self.defined_types.borrow().get(&wit_name),
-            Some((wit::TypeDef::Resource(_), _))
-        ) {
-            return Ok(match pos {
-                Pos::Param => self.borrow_type(wit_name),
-                Pos::Result => self.defined_type(wit_name),
-            });
+        if let Some(t) = self.resource_type(ident, pos) {
+            return Ok(t);
         }
 
         // If the name corresponds to a callback, we must generate the required
@@ -818,6 +809,11 @@ impl<'a> Generator<'a> {
         // generate a new WIT type definition for it using the typedef's name,
         // or treat the typedef as if it was written inline.
         if let Some(target) = self.defs.typedefs.get(ident) {
+            // Some typedefs have hand-written WIT instead.
+            if let Some(t) = self.typedef_override(ident, pos) {
+                return Ok(t);
+            }
+
             // Strip the null-ness so we can identify the overall kind of type
             // we are looking at.
             let non_null = match target {
@@ -833,6 +829,37 @@ impl<'a> Generator<'a> {
         }
 
         Err(Unsupported::Unknown(ident.into()))
+    }
+
+    /// If the WebIDL identifier corresponds to a resource type, return the
+    /// appropriate WIT own/borrow type.
+    fn resource_type(&self, ident: &str, pos: Pos) -> Option<wit::Type> {
+        let wit_name = names::identifier_to_label(ident);
+        if !matches!(
+            self.defined_types.borrow().get(&wit_name),
+            Some((wit::TypeDef::Resource(_), _))
+        ) {
+            return None;
+        }
+        Some(match pos {
+            Pos::Param => self.borrow_type(wit_name),
+            Pos::Result => self.defined_type(wit_name),
+        })
+    }
+
+    /// Hand-written WIT for specific WebIDL typedefs.
+    fn typedef_override(&self, ident: &str, pos: Pos) -> Option<wit::Type> {
+        match ident {
+            "ImageDataArray" => Some(self.define_union(
+                vec![
+                    self.resource_type("Uint8ClampedArray", pos).unwrap(),
+                    self.resource_type("Float16Array", pos).unwrap(),
+                ],
+                Some(ident),
+                pos,
+            )),
+            _ => None,
+        }
     }
 
     fn js_value_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
@@ -909,10 +936,8 @@ impl<'a> Generator<'a> {
 
         // Convert flattened WebIDL types to WIT types and deduplicate them.
         let mut unique_wit_types: Vec<wit::Type> = Vec::new();
-        let mut has_resource = false;
         for ft in flattened_types.iter() {
             let wit_type = self.type_to_wit(*ft, pos)?;
-            has_resource = has_resource || wit_type.has_resource;
             if !unique_wit_types.contains(&wit_type) {
                 unique_wit_types.push(wit_type);
             }
@@ -926,11 +951,24 @@ impl<'a> Generator<'a> {
             return Ok(unique_wit_types[0].clone());
         }
 
-        // TODO: Check distinguishable kinds and reject unions that don't work
+        let union_type = self.define_union(unique_wit_types, webidl_name, pos);
+        Ok(match nullable {
+            true => self.option_type(union_type),
+            false => union_type,
+        })
+    }
 
+    /// Defines a WIT union with the given (already-converted, deduplicated)
+    /// cases and returns a reference to it.
+    fn define_union(
+        &self,
+        mut case_types: Vec<wit::Type>,
+        webidl_name: Option<&str>,
+        pos: Pos,
+    ) -> wit::Type {
         // Sort cases to ensure that all equivalent (inline) WebIDL unions get
         // merged.
-        unique_wit_types.sort_by_cached_key(|t| {
+        case_types.sort_by_cached_key(|t| {
             (
                 self.union_case_rank(t),
                 union_case_label(t).to_ascii_lowercase(),
@@ -941,22 +979,24 @@ impl<'a> Generator<'a> {
         // be `borrow` in param position and `own` in result position, we
         // unfortunately need to generate distinct unions for each case
         // whenever resource types are involved.
-        let case_names: Vec<String> = unique_wit_types
-            .iter()
-            .map(|t| union_case_label(t))
-            .collect();
-        let cases: Vec<wit::UnionCase> = unique_wit_types
-            .iter()
-            .zip(case_names.iter())
-            .map(|(ty, name)| wit::UnionCase {
-                name: name.clone(),
-                ty: ty.clone(),
-                docs: "".into(),
-            })
-            .collect();
+        let mut has_resource = false;
+        let mut cases: Vec<wit::UnionCase> = Vec::new();
+        for ty in case_types {
+            has_resource = has_resource || ty.has_resource;
+            let case_name = union_case_label(&ty);
+            cases.push(wit::UnionCase {
+                name: case_name.clone(),
+                ty,
+                docs: "".into(), // TODO: docs
+            });
+        }
         let mut union_name = match webidl_name {
             Some(typedef) => names::identifier_to_label(typedef),
-            None => case_names.join("-or-"),
+            None => cases
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<&str>>()
+                .join("-or-"),
         };
         if pos == Pos::Result && has_resource {
             union_name.push_str("-own");
@@ -964,17 +1004,12 @@ impl<'a> Generator<'a> {
         self.define_type(
             wit::TypeDef::Union {
                 name: union_name.clone(),
-                cases: cases,
+                cases,
                 docs: "".into(),
             },
             has_resource,
         );
-
-        let union_type = self.defined_type(union_name);
-        Ok(match nullable {
-            true => self.option_type(union_type),
-            false => union_type,
-        })
+        self.defined_type(union_name)
     }
 
     /// For sorting union cases in a predictable order that doesn't depend on
@@ -1076,7 +1111,13 @@ impl<'a> Generator<'a> {
                 self.flatten_union(t, out, nullable);
             }
             Type::Named(n) if !WELL_KNOWN_TYPEDEFS.contains(n) => match self.defs.typedefs.get(n) {
-                Some(target) => self.flatten_union(target, out, nullable),
+                Some(target) => {
+                    assert!(
+                        self.typedef_override(n, Pos::Param).is_none(), // NOTE: pos doesn't actually matter, we just need to check the Some-ness
+                        "overridden typedef {n} cannot be flattened into a union",
+                    );
+                    self.flatten_union(target, out, nullable)
+                }
                 None => out.push(t),
             },
             _ => out.push(t),
