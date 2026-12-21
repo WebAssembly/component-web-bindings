@@ -864,8 +864,20 @@ impl<'a> Generator<'a> {
         }
     }
 
+    /// Our current strategy for passing "any JS value" is a union of f64,
+    /// string, and object. This is really not perfect since it doesn't support
+    /// undefined and null, and booleans get lumped in with numbers. So that's
+    /// nasty. Gotta figure out something better eventually.
     fn js_value_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
-        self.named_webidl_type("js-value", pos)
+        Ok(self.define_union(
+            vec![
+                self.scalar_type(wit::TypeKind::F64),
+                self.scalar_type(wit::TypeKind::String),
+                self.object_type(pos)?,
+            ],
+            Some("js-value"),
+            pos,
+        ))
     }
 
     fn object_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
