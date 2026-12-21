@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{self, BufWriter, Write},
+    io::{BufWriter, Write},
     path::PathBuf,
 };
 
@@ -22,9 +22,9 @@ struct Args {
     /// The `[Global]` interface to target.
     #[arg(long, default_value = "Window")]
     global: String,
-    /// Where to write the WIT. Defaults to stdout.
+    /// Directory to write `web.wit` and `metadata.json` to.
     #[arg(short, long)]
-    output: Option<PathBuf>,
+    output: PathBuf,
     /// Print all diagnostics.
     #[arg(short, long)]
     verbose: bool,
@@ -80,21 +80,18 @@ fn main() -> Result<()> {
         // TODO: Error code
         return Ok(());
     }
-    let package = package.unwrap();
+    let (package, metadata) = package.unwrap();
 
-    // Emit WIT to disk
-    let mut out: Box<dyn Write> = match args.output {
-        Some(path) => {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let f = File::create(path)?;
-            Box::new(BufWriter::new(f))
-        }
-        None => Box::new(io::stdout().lock()),
-    };
-    wit2disk::emit(&mut out, &package)?;
-    out.flush()?;
+    // Emit WIT and metadata to disk
+    std::fs::create_dir_all(&args.output)?;
+
+    let mut wit_out = BufWriter::new(File::create(args.output.join("web.wit"))?);
+    wit2disk::emit(&mut wit_out, &package)?;
+    wit_out.flush()?;
+
+    let mut metadata_out = BufWriter::new(File::create(args.output.join("metadata.json"))?);
+    serde_json::to_writer_pretty(&mut metadata_out, &metadata)?;
+    metadata_out.flush()?;
 
     Ok(())
 }

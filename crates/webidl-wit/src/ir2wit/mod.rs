@@ -10,8 +10,10 @@ use crate::{
     diagnostics::DiagnosticsBuilder,
     ir::{Argument, Defs, Exposure, Interface, Member, MemberKind, Type},
     ir2wit::names::Case,
-    wit,
+    metadata, wit,
 };
+
+const MAX_VARIADIC_ARGS: usize = 16;
 
 /// Some WebIDL typedefs have well-known mappings in our bindings. For example,
 /// `BufferSource` maps to `list<u8>` when used as a param. Such typedefs must
@@ -25,7 +27,7 @@ pub fn generate(
     defs: &Defs,
     global: &str,
     diagnostics: &mut DiagnosticsBuilder,
-) -> Option<wit::Package> {
+) -> Option<(wit::Package, metadata::Metadata)> {
     let mut g = Generator::new(defs, diagnostics);
     g.generate(global)
 }
@@ -41,6 +43,8 @@ struct Generator<'a> {
     /// be imported from wasm:js/callbacks and exported by the guest
     /// respectively.
     callbacks: RefCell<BTreeMap<String, (wit::Resource, wit::Resource)>>,
+    /// Variadic operations that were unrolled, for the metadata file.
+    variadics: RefCell<Vec<metadata::Variadic>>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
@@ -50,11 +54,12 @@ impl<'a> Generator<'a> {
             defs,
             defined_types: BTreeMap::new().into(),
             callbacks: BTreeMap::new().into(),
+            variadics: Vec::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
 
-    pub fn generate(&mut self, global: &str) -> Option<wit::Package> {
+    pub fn generate(&mut self, global: &str) -> Option<(wit::Package, metadata::Metadata)> {
         let defs = self.defs;
         let mut wit_global_interface = wit::Interface {
             name: "global".into(),
@@ -271,7 +276,10 @@ impl<'a> Generator<'a> {
             worlds: vec![world],
         };
         p.sort();
-        Some(p)
+        let metadata = metadata::Metadata {
+            variadics: self.variadics.take(),
+        };
+        Some((p, metadata))
     }
 
     // Return the WIT functions for a given interface or namespace.
@@ -435,7 +443,22 @@ impl<'a> Generator<'a> {
                         Owner::Namespace => wit::FuncAnnotations::default(),
                     };
                     match self.operation(name, args, ret, annotations) {
-                        Ok(f) => wit_funcs.push(f),
+                        Ok((funcs, is_variadic)) => {
+                            wit_funcs.extend(funcs);
+                            if is_variadic {
+                                let (interface, resource) = match owner_kind {
+                                    Owner::Resource => {
+                                        ("global".into(), Some(names::identifier_to_label(owner)))
+                                    }
+                                    Owner::Namespace => (names::identifier_to_label(owner), None),
+                                };
+                                self.variadics.borrow_mut().push(metadata::Variadic {
+                                    interface,
+                                    resource,
+                                    name: names::identifier_to_label(name),
+                                });
+                            }
+                        }
                         Err(e) => {
                             self.diagnostics
                                 .borrow_mut()
@@ -471,29 +494,63 @@ impl<'a> Generator<'a> {
         wit_funcs
     }
 
-    /// Return the WIT function for a (non-overloaded) WebIDL operation.
+    /// Return the WIT function(s) for a (non-overloaded) WebIDL operation.
+    /// Due to our weird unrolling of variadics, this can return more than one
+    /// function.
     fn operation(
         &self,
-        name: &str,
+        ident: &str,
         args: &[Argument],
         ret: &Type,
         annotations: wit::FuncAnnotations,
-    ) -> Result<wit::Func, Unsupported> {
-        let params = self.params(args, Pos::Param)?;
+    ) -> Result<(Vec<wit::Func>, bool), Unsupported> {
+        let variadic_arg = args.last().filter(|a| a.variadic);
+        let fixed_args = match variadic_arg {
+            Some(_) => &args[..args.len() - 1],
+            None => args,
+        };
+
+        let fixed_params = self.params(fixed_args, Pos::Param)?;
         let ok_type = match ret {
             Type::Undefined => None,
             t => Some(self.type_to_wit(t, Pos::Result)?),
         };
+        let result = self.result_type(ok_type, Some(self.error_type()));
+        let wit_name = names::identifier_to_name(ident, Case::Camel);
 
-        let wit_name = names::identifier_to_name(name, Case::Camel);
-        Ok(wit::Func {
-            name: wit_name.label,
-            external_id: wit_name.external_id,
-            annotations,
-            params,
-            result: Some(self.result_type(ok_type, Some(self.error_type()))),
-            docs: "".into(), // TODO(docs)
-        })
+        // If we do not have a variadic arg, return just the base function.
+        let Some(variadic_arg) = variadic_arg else {
+            return Ok((
+                vec![wit::Func {
+                    name: wit_name.label,
+                    external_id: wit_name.external_id,
+                    annotations,
+                    params: fixed_params,
+                    result: Some(result),
+                    docs: "".into(), // TODO(docs)
+                }],
+                false,
+            ));
+        };
+
+        let variadic_type = self.type_to_wit(&variadic_arg.ty, Pos::Param)?;
+        let variadic_label = names::identifier_to_label(variadic_arg.name);
+        let mut funcs: Vec<wit::Func> = Vec::new();
+        for count in 0..=MAX_VARIADIC_ARGS {
+            let mut unrolled_params = fixed_params.clone();
+            for i in 1..=count {
+                unrolled_params.push((format!("{variadic_label}-{i}"), variadic_type.clone()));
+            }
+            funcs.push(wit::Func {
+                name: format!("{}-{count}", wit_name.label),
+                external_id: Some(ident.to_string()),
+                annotations: annotations.clone(),
+                params: unrolled_params,
+                result: Some(result.clone()),
+                docs: "".into(), // TODO(docs)
+            });
+        }
+        Ok((funcs, true))
     }
 
     /// Return the WIT constructor for a (non-overloaded) WebIDL constructor.
