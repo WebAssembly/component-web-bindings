@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Type {
     pub kind: TypeKind,
@@ -143,8 +145,7 @@ pub struct Use {
 
 impl Use {
     pub fn sort(&mut self) {
-        self.names
-            .sort_by_cached_key(|(n, _)| n.to_ascii_lowercase());
+        self.names.sort_by(|(a, _), (b, _)| name_cmp(a, b));
     }
 }
 
@@ -177,11 +178,9 @@ impl Interface {
             u.sort();
         }
         self.uses
-            .sort_by_cached_key(|u| u.interface.to_ascii_lowercase());
-        self.types
-            .sort_by_cached_key(|t| t.name().to_ascii_lowercase());
-        self.funcs
-            .sort_by_cached_key(|f| f.name.to_ascii_lowercase());
+            .sort_by(|a, b| name_cmp(&a.interface, &b.interface));
+        self.types.sort_by(|a, b| name_cmp(a.name(), b.name()));
+        self.funcs.sort_by(|a, b| name_cmp(&a.name, &b.name));
     }
 }
 
@@ -226,10 +225,8 @@ impl World {
         for u in &mut self.uses {
             u.sort();
         }
-        self.imports
-            .sort_by_cached_key(|i| i.name().to_ascii_lowercase());
-        self.exports
-            .sort_by_cached_key(|e| e.name().to_ascii_lowercase());
+        self.imports.sort_by(|a, b| name_cmp(a.name(), b.name()));
+        self.exports.sort_by(|a, b| name_cmp(a.name(), b.name()));
     }
 }
 
@@ -253,4 +250,39 @@ impl Package {
         // we want to be able to control that in the generator, if only for
         // aesthetic purposes.
     }
+}
+
+/// Compares names case-insensitively and with respect for numbers so that e.g.
+/// `log-2` comes before `log-10`.
+pub fn name_cmp(a: &str, b: &str) -> Ordering {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let mut i = 0;
+    let mut j = 0;
+    while i < a.len() && j < b.len() {
+        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
+            let a_start = i;
+            while i < a.len() && a[i].is_ascii_digit() {
+                i += 1;
+            }
+            let b_start = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a_num = &a[a_start..i];
+            let b_num = &b[b_start..j];
+            let ord = a_num.len().cmp(&b_num.len()).then_with(|| a_num.cmp(b_num));
+            if ord != Ordering::Equal {
+                return ord;
+            }
+        } else {
+            let ord = a[i].to_ascii_lowercase().cmp(&b[j].to_ascii_lowercase());
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    (a.len() - i).cmp(&(b.len() - j))
 }
