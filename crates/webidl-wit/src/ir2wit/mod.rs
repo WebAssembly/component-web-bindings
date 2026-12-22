@@ -166,12 +166,11 @@ impl<'a> Generator<'a> {
                 continue;
             }
             if interface.ext.has("LegacyFactoryFunction") {
-                self.diagnostics.borrow_mut().dropped(
+                self.diagnostics.borrow_mut().warning(
                     "legacy-factory-function",
                     *name,
                     "[LegacyFactoryFunction] is not supported",
                 );
-                continue;
             }
 
             // [LegacyNamespace] interfaces go into a different scope instead
