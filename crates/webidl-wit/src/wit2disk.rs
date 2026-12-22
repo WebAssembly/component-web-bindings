@@ -138,7 +138,11 @@ fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()
             writeln!(w, "  }}")?;
         }
         wit::TypeDef::Enum { .. } => todo!(),
-        wit::TypeDef::Alias { .. } => todo!(),
+        wit::TypeDef::Alias { name, ty, docs: _ } => {
+            write!(w, "  {}type {} = ", prefix, Id(name))?;
+            emit_type(w, ty)?;
+            writeln!(w, ";")?;
+        }
         wit::TypeDef::Union {
             name,
             cases,

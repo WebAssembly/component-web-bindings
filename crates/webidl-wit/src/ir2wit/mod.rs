@@ -54,6 +54,8 @@ struct Generator<'a> {
     variadics: RefCell<Vec<metadata::Variadic>>,
     /// Constants, for the metadata file.
     constants: RefCell<Vec<metadata::Constant>>,
+    /// Enums, for the metadata file.
+    enums: RefCell<BTreeSet<&'a str>>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
@@ -66,6 +68,7 @@ impl<'a> Generator<'a> {
             dictionaries_in_progress: Vec::new().into(),
             variadics: Vec::new().into(),
             constants: Vec::new().into(),
+            enums: BTreeSet::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
@@ -287,9 +290,21 @@ impl<'a> Generator<'a> {
             worlds: vec![world],
         };
         p.sort();
+        let mut enums: Vec<metadata::Enum> = Vec::new();
+        for name in self.enums.take() {
+            enums.push(metadata::Enum {
+                name: names::identifier_to_label(name),
+                values: defs.enums[name]
+                    .values
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect(),
+            });
+        }
         let metadata = metadata::Metadata {
             variadics: self.variadics.take(),
             constants: self.constants.take(),
+            enums,
         };
         Some((p, metadata))
     }
@@ -943,6 +958,22 @@ impl<'a> Generator<'a> {
 
         if self.defs.dictionaries.contains_key(ident) {
             return self.dictionary_type(ident, pos);
+        }
+
+        // Enums get a WIT type alias (e.g. `type foo-bar = string;`) and have
+        // their actual values emitted in the metadata file at the end.
+        if let Some(e) = self.defs.enums.get(ident) {
+            self.enums.borrow_mut().insert(e.name);
+            let label = names::identifier_to_label(e.name);
+            self.define_type(
+                wit::TypeDef::Alias {
+                    name: label.clone(),
+                    ty: self.scalar_type(TK::String),
+                    docs: Vec::new(), // TODO(docs)
+                },
+                false,
+            );
+            return Ok(self.defined_type(label));
         }
 
         // If the name corresponds to a callback, we must generate the required

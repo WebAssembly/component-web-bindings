@@ -11,6 +11,9 @@ pub struct Metadata {
     /// WebIDL constants, which are not emitted to WIT so that bindings can
     /// emit language-native constants instead.
     pub constants: Vec<Constant>,
+    /// WebIDL enums, which are also basically just constants (but strings this
+    /// time).
+    pub enums: Vec<Enum>,
 }
 
 #[derive(Serialize)]
@@ -39,4 +42,12 @@ pub struct Constant {
     /// The value of the constant. All WebIDL constants are integers in
     /// practice.
     pub value: i64,
+}
+
+#[derive(Serialize)]
+pub struct Enum {
+    /// The enum's component-level name, e.g. `scroll-behavior`. Can be found
+    /// in the wasm:js/global interface.
+    pub name: String,
+    pub values: Vec<String>,
 }
