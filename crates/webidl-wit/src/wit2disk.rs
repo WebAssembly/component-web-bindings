@@ -124,7 +124,19 @@ fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()
                 writeln!(w, "  }}")?;
             }
         }
-        wit::TypeDef::Record { .. } => todo!(),
+        wit::TypeDef::Record {
+            name,
+            fields,
+            docs: _,
+        } => {
+            writeln!(w, "  {}record {} {{", prefix, Id(name))?;
+            for (field_name, field_type) in fields.iter() {
+                write!(w, "    {}: ", Id(field_name))?;
+                emit_type(w, field_type)?;
+                writeln!(w, ",")?;
+            }
+            writeln!(w, "  }}")?;
+        }
         wit::TypeDef::Enum { .. } => todo!(),
         wit::TypeDef::Alias { .. } => todo!(),
         wit::TypeDef::Union {

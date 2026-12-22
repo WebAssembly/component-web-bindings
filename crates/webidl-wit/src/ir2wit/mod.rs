@@ -47,6 +47,9 @@ struct Generator<'a> {
     /// be imported from wasm:js/callbacks and exported by the guest
     /// respectively.
     callbacks: RefCell<BTreeMap<String, (wit::Resource, wit::Resource)>>,
+    /// Names of WebIDL dictionaries currently being processed, used to detect
+    /// circular dependencies.
+    dictionaries_in_progress: RefCell<Vec<String>>,
     /// Variadic operations that were unrolled, for the metadata file.
     variadics: RefCell<Vec<metadata::Variadic>>,
     /// Constants, for the metadata file.
@@ -60,6 +63,7 @@ impl<'a> Generator<'a> {
             defs,
             defined_types: BTreeMap::new().into(),
             callbacks: BTreeMap::new().into(),
+            dictionaries_in_progress: Vec::new().into(),
             variadics: Vec::new().into(),
             constants: Vec::new().into(),
             diagnostics: diagnostics.into(),
@@ -937,6 +941,10 @@ impl<'a> Generator<'a> {
             return Ok(t);
         }
 
+        if self.defs.dictionaries.contains_key(ident) {
+            return self.dictionary_type(ident, pos);
+        }
+
         // If the name corresponds to a callback, we must generate the required
         // resource types per our callback convention.
         if self.defs.callbacks.contains_key(ident)
@@ -1066,6 +1074,104 @@ impl<'a> Generator<'a> {
             kind: wit::TypeKind::Result(v.map(|v| Box::new(v)), e.map(|e| Box::new(e))),
             has_resource,
         }
+    }
+
+    fn dictionary_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
+        // WIT records cannot contain themselves.
+        if self
+            .dictionaries_in_progress
+            .borrow()
+            .iter()
+            .any(|n| n == ident)
+        {
+            return Err(Unsupported::Unsupported(format!(
+                "recursive dictionary `{ident}`"
+            )));
+        }
+
+        // Gather all fields and their types.
+        self.dictionaries_in_progress
+            .borrow_mut()
+            .push(ident.to_string());
+        let res = self.dictionary_fields(ident, pos);
+        self.dictionaries_in_progress.borrow_mut().pop();
+        let (fields, has_resource) = res?;
+
+        // WIT records must have at least one field.
+        if fields.is_empty() {
+            return Err(Unsupported::Unsupported(format!(
+                "dictionary `{ident}` with no supported members"
+            )));
+        }
+
+        let mut name = names::identifier_to_label(ident);
+        if pos != (Pos::Param { own: false }) && has_resource {
+            name.push_str("-own");
+        }
+        self.define_type(
+            wit::TypeDef::Record {
+                name: name.clone(),
+                fields,
+                docs: Vec::new(), // TODO(docs)
+            },
+            has_resource,
+        );
+        Ok(self.defined_type(name))
+    }
+
+    /// Gather all fields for a WebIDL dictionary, including those inherited
+    /// from parent types.
+    fn dictionary_fields(
+        &self,
+        ident: &str,
+        pos: Pos,
+    ) -> Result<(Vec<(String, wit::Type)>, bool), Unsupported> {
+        let dict = &self.defs.dictionaries[ident];
+        let (mut fields, parent_has_resource) = match dict.parent {
+            Some(parent) => self.dictionary_fields(parent, pos)?,
+            None => (Vec::new(), false),
+        };
+        let mut has_resource = parent_has_resource;
+        for m in dict.members.iter() {
+            // TODO: We currently have no equivalent of external-id for record
+            // fields, so we just have to reject any fields with names that
+            // don't round-trip.
+            let wit_name = names::identifier_to_name(m.name, Case::Camel);
+            if wit_name.external_id.is_some() {
+                return Err(Unsupported::Unsupported(format!(
+                    "dictionary member name `{}`",
+                    m.name
+                )));
+            }
+
+            // Get the WIT type.
+            let mut ty = match self.type_to_wit(&m.ty, pos) {
+                Ok(ty) => ty,
+
+                // If we cannot map the field to WIT, and the field is
+                // required, we reject the whole dictionary.
+                Err(e) if m.required => return Err(e),
+
+                // But otherwise, we can just drop the field.
+                Err(e) => {
+                    self.diagnostics.borrow_mut().dropped(
+                        e.kind(),
+                        format!("{}.{}", dict.name, m.name),
+                        e.to_string(),
+                    );
+                    continue;
+                }
+            };
+
+            // If the field is optional, wrap it in option<>.
+            if !m.required && !matches!(ty.kind, wit::TypeKind::Option(_)) {
+                ty = self.option_type(ty);
+            }
+
+            has_resource = has_resource || ty.has_resource;
+            fields.push((wit_name.label, ty));
+        }
+        Ok((fields, has_resource))
     }
 
     // Unions need to synthesize a WIT union type definition and then refer to
@@ -1374,7 +1480,10 @@ fn union_case_label(t: &wit::Type) -> String {
         TK::String => "string".into(),
         TK::List(t) => format!("{}-list", union_case_label(t)),
         TK::Map(k, v) => format!("{}-{}-map", union_case_label(k), union_case_label(v)),
-        TK::Defined(n) | TK::Borrow(n) => names::identifier_to_label(n),
+        // The union itself gets an -own suffix, so it's noise on the cases.
+        TK::Defined(n) | TK::Borrow(n) => {
+            names::identifier_to_label(n.strip_suffix("-own").unwrap_or(n))
+        }
         TK::Option(_) | TK::Result(..) => unreachable!(),
     }
 }
