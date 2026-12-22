@@ -1,0 +1,45 @@
+diff --git a/webidl/webref/device-attributes.idl b/webidl/webref/device-attributes.idl
+deleted file mode 100644
+index cf62523..0000000
+--- a/webidl/webref/device-attributes.idl
++++ /dev/null
+@@ -1,13 +0,0 @@
+-// GENERATED CONTENT - DO NOT EDIT
+-// Content was automatically extracted by Reffy into webref
+-// (https://github.com/w3c/webref)
+-// Source: Device Attributes API (https://wicg.github.io/WebApiDevice/device_attributes/)
+-
+-partial interface NavigatorManagedData {
+-  // Device Attributes API.
+-  Promise<DOMString> getAnnotatedAssetId();
+-  Promise<DOMString> getAnnotatedLocation();
+-  Promise<DOMString> getDirectoryId();
+-  Promise<DOMString> getHostname();
+-  Promise<DOMString> getSerialNumber();
+-};
+diff --git a/webidl/webref/managed-configuration.idl b/webidl/webref/managed-configuration.idl
+deleted file mode 100644
+index c04bf78..0000000
+--- a/webidl/webref/managed-configuration.idl
++++ /dev/null
+@@ -1,20 +0,0 @@
+-// GENERATED CONTENT - DO NOT EDIT
+-// Content was automatically extracted by Reffy into webref
+-// (https://github.com/w3c/webref)
+-// Source: Managed Configuration API (https://wicg.github.io/WebApiDevice/managed_config/)
+-
+-[
+-  SecureContext
+-] partial interface Navigator {
+-  [SecureContext, SameObject]
+-  readonly attribute NavigatorManagedData managed;
+-};
+-
+-[
+-  SecureContext,
+-  Exposed=Window
+-] interface NavigatorManagedData : EventTarget {
+-  // Managed Configuration API.
+-  Promise<record<DOMString, object>> getManagedConfiguration(sequence<DOMString> keys);
+-  attribute EventHandler onmanagedconfigurationchange;
+-};

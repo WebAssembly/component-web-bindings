@@ -1,0 +1,213 @@
+diff --git a/webidl/webref/dom.idl b/webidl/webref/dom.idl
+index f61580f..da8a32d 100644
+--- a/webidl/webref/dom.idl
++++ b/webidl/webref/dom.idl
+@@ -110,7 +110,7 @@ Document includes NonElementParentNode;
+ DocumentFragment includes NonElementParentNode;
+ 
+ interface mixin DocumentOrShadowRoot {
+-  readonly attribute CustomElementRegistry? customElementRegistry;
++  // readonly attribute CustomElementRegistry? customElementRegistry;
+ };
+ Document includes DocumentOrShadowRoot;
+ ShadowRoot includes DocumentOrShadowRoot;
+@@ -313,12 +313,12 @@ interface Document : Node {
+ interface XMLDocument : Document {};
+ 
+ dictionary ElementCreationOptions {
+-  CustomElementRegistry? customElementRegistry;
+-  DOMString is;
++  // CustomElementRegistry? customElementRegistry;
++  // DOMString is;
+ };
+ 
+ dictionary ImportNodeOptions {
+-  CustomElementRegistry customElementRegistry;
++  // CustomElementRegistry customElementRegistry;
+   boolean selfOnly = false;
+ };
+ 
+@@ -392,7 +392,7 @@ interface Element : Node {
+   ShadowRoot attachShadow(ShadowRootInit init);
+   readonly attribute ShadowRoot? shadowRoot;
+ 
+-  readonly attribute CustomElementRegistry? customElementRegistry;
++  // readonly attribute CustomElementRegistry? customElementRegistry;
+ 
+   Element? closest(DOMString selectors);
+   boolean matches(DOMString selectors);
+@@ -412,7 +412,7 @@ dictionary ShadowRootInit {
+   boolean serializable = false;
+   SlotAssignmentMode slotAssignment = "named";
+   boolean clonable = false;
+-  CustomElementRegistry? customElementRegistry;
++  // CustomElementRegistry? customElementRegistry;
+ };
+ 
+ [Exposed=Window,
+diff --git a/webidl/webref/html.idl b/webidl/webref/html.idl
+index b8483fc..2df5ee9 100644
+--- a/webidl/webref/html.idl
++++ b/webidl/webref/html.idl
+@@ -131,7 +131,7 @@ interface HTMLElement : Element {
+   [CEReactions] attribute [LegacyNullToEmptyString] DOMString innerText;
+   [CEReactions] attribute [LegacyNullToEmptyString] DOMString outerText;
+ 
+-  ElementInternals attachInternals();
++  // ElementInternals attachInternals();
+ 
+   // The popover API
+   undefined showPopover(optional ShowPopoverOptions options = {});
+@@ -1284,7 +1284,7 @@ interface HTMLTemplateElement : HTMLElement {
+   [CEReactions, Reflect] attribute boolean shadowRootSerializable;
+   [CEReactions] attribute DOMString shadowRootSlotAssignment;
+   [CEReactions, Reflect] attribute boolean shadowRootClonable;
+-  [CEReactions, Reflect] attribute DOMString shadowRootCustomElementRegistry;
++  // [CEReactions, Reflect] attribute DOMString shadowRootCustomElementRegistry;
+ };
+ 
+ [Exposed=Window]
+@@ -1629,70 +1629,70 @@ OffscreenCanvasRenderingContext2D includes CanvasPath;
+ 
+ enum PredefinedColorSpace { "srgb", "srgb-linear", "display-p3", "display-p3-linear" };
+ 
+-[Exposed=Window]
+-interface CustomElementRegistry {
+-  constructor();
+-
+-  [CEReactions] undefined define(DOMString name, CustomElementConstructor constructor, optional ElementDefinitionOptions options = {});
+-  (CustomElementConstructor or undefined) get(DOMString name);
+-  DOMString? getName(CustomElementConstructor constructor);
+-  Promise<CustomElementConstructor> whenDefined(DOMString name);
+-  [CEReactions] undefined upgrade(Node root);
+-  [CEReactions] undefined initialize(Node root);
+-};
+-
+-callback CustomElementConstructor = HTMLElement ();
+-
+-dictionary ElementDefinitionOptions {
+-  DOMString extends;
+-};
+-
+-[Exposed=Window]
+-interface ElementInternals {
+-  // Shadow root access
+-  readonly attribute ShadowRoot? shadowRoot;
+-
+-  // Form-associated custom elements
+-  undefined setFormValue((File or USVString or FormData)? value,
+-                         optional (File or USVString or FormData)? state);
+-
+-  readonly attribute HTMLFormElement? form;
+-
+-  undefined setValidity(optional ValidityStateFlags flags = {},
+-                        optional DOMString message,
+-                        optional HTMLElement anchor);
+-  readonly attribute boolean willValidate;
+-  readonly attribute ValidityState validity;
+-  readonly attribute DOMString validationMessage;
+-  boolean checkValidity();
+-  boolean reportValidity();
+-
+-  readonly attribute NodeList labels;
+-
+-  // Custom state pseudo-class
+-  [SameObject] readonly attribute CustomStateSet states;
+-};
+-
+-// Accessibility semantics
+-ElementInternals includes ARIAMixin;
+-
+-dictionary ValidityStateFlags {
+-  boolean valueMissing = false;
+-  boolean typeMismatch = false;
+-  boolean patternMismatch = false;
+-  boolean tooLong = false;
+-  boolean tooShort = false;
+-  boolean rangeUnderflow = false;
+-  boolean rangeOverflow = false;
+-  boolean stepMismatch = false;
+-  boolean badInput = false;
+-  boolean customError = false;
+-};
+-
+-[Exposed=Window]
+-interface CustomStateSet {
+-  setlike<DOMString>;
+-};
++// [Exposed=Window]
++// interface CustomElementRegistry {
++//   constructor();
++//
++//   [CEReactions] undefined define(DOMString name, CustomElementConstructor constructor, optional ElementDefinitionOptions options = {});
++//   (CustomElementConstructor or undefined) get(DOMString name);
++//   DOMString? getName(CustomElementConstructor constructor);
++//   Promise<CustomElementConstructor> whenDefined(DOMString name);
++//   [CEReactions] undefined upgrade(Node root);
++//   [CEReactions] undefined initialize(Node root);
++// };
++//
++// callback CustomElementConstructor = HTMLElement ();
++//
++// dictionary ElementDefinitionOptions {
++//   DOMString extends;
++// };
++//
++// [Exposed=Window]
++// interface ElementInternals {
++//   // Shadow root access
++//   readonly attribute ShadowRoot? shadowRoot;
++//
++//   // Form-associated custom elements
++//   undefined setFormValue((File or USVString or FormData)? value,
++//                          optional (File or USVString or FormData)? state);
++//
++//   readonly attribute HTMLFormElement? form;
++//
++//   undefined setValidity(optional ValidityStateFlags flags = {},
++//                         optional DOMString message,
++//                         optional HTMLElement anchor);
++//   readonly attribute boolean willValidate;
++//   readonly attribute ValidityState validity;
++//   readonly attribute DOMString validationMessage;
++//   boolean checkValidity();
++//   boolean reportValidity();
++//
++//   readonly attribute NodeList labels;
++//
++//   // Custom state pseudo-class
++//   [SameObject] readonly attribute CustomStateSet states;
++// };
++//
++// // Accessibility semantics
++// ElementInternals includes ARIAMixin;
++//
++// dictionary ValidityStateFlags {
++//   boolean valueMissing = false;
++//   boolean typeMismatch = false;
++//   boolean patternMismatch = false;
++//   boolean tooLong = false;
++//   boolean tooShort = false;
++//   boolean rangeUnderflow = false;
++//   boolean rangeOverflow = false;
++//   boolean stepMismatch = false;
++//   boolean badInput = false;
++//   boolean customError = false;
++// };
++//
++// [Exposed=Window]
++// interface CustomStateSet {
++//   setlike<DOMString>;
++// };
+ 
+ [Exposed=(Window)]
+ interface VisibilityStateEntry : PerformanceEntry {
+@@ -1845,7 +1845,7 @@ interface Window : EventTarget {
+   [PutForwards=href, LegacyUnforgeable] readonly attribute Location location;
+   readonly attribute History history;
+   [Replaceable] readonly attribute Navigation navigation;
+-  readonly attribute CustomElementRegistry customElements;
++  // readonly attribute CustomElementRegistry customElements;
+   [Replaceable] readonly attribute BarProp locationbar;
+   [Replaceable] readonly attribute BarProp menubar;
+   [Replaceable] readonly attribute BarProp personalbar;
