@@ -8,7 +8,7 @@ use std::{
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
-    ir::{Argument, Defs, Exposure, Interface, Member, MemberKind, Type},
+    ir::{Argument, Defs, Exposure, ExtAttrValue, Interface, Member, MemberKind, Namespace, Type},
     ir2wit::names::Case,
     metadata, wit,
 };
@@ -36,17 +36,42 @@ pub fn generate(
     g.generate(global)
 }
 
+/// Index into [Generator::scopes]. Scopes are ordered such that each scope
+/// may only `use` types from earlier scopes.
+type ScopeId = usize;
+/// wasm:js/callbacks, which holds the callback resource types.
+const CALLBACKS: ScopeId = 0;
+/// wasm:js/global, which holds most types.
+const GLOBAL: ScopeId = 1;
+// After GLOBAL comes one scope per exposed WebIDL namespace, then the world.
+
+/// A WIT interface or world that types and funcs can be emitted into.
+struct Scope {
+    /// Name of the eventual WIT interface, e.g. `callbacks`
+    label: String,
+    external_id: Option<String>,
+    types: Vec<wit::TypeDef>,
+    funcs: Vec<wit::Func>,
+}
+
+/// A [wit::TypeDef] plus metadata needed by the generator.
+struct DefinedType {
+    def: wit::TypeDef,
+    has_resource: bool,
+    scope: ScopeId,
+}
+
 struct Generator<'a> {
     defs: &'a Defs<'a>,
-    /// Types synthesized while generating (e.g. unions). Keys are WIT names,
-    /// values are the the typedef and a bool for whether the typedef contains
-    /// a resource type. All must be added to the wasm:js/global interface.
-    defined_types: RefCell<BTreeMap<String, (wit::TypeDef, /* has_resource */ bool)>>,
-    /// Callback types synthesized during generation. Keys are WIT names,
-    /// values are the "callback" and "callback impl" resource types that must
-    /// be imported from wasm:js/callbacks and exported by the guest
-    /// respectively.
-    callbacks: RefCell<BTreeMap<String, (wit::Resource, wit::Resource)>>,
+    /// All named types synthesized while generating (resources, unions,
+    /// records, callbacks, etc.), keyed by WIT name.
+    defined_types: RefCell<BTreeMap<String, DefinedType>>,
+    /// Callback impls exported by the world. These are not in defined_types
+    /// because they share names with their callbacks.
+    callback_impls: RefCell<Vec<wit::Resource>>,
+    scopes: Vec<Scope>,
+    /// WebIDL namespace name -> scope, for [LegacyNamespace] interfaces.
+    namespace_scopes: HashMap<&'a str, ScopeId>,
     /// Names of WebIDL dictionaries currently being processed, used to detect
     /// circular dependencies.
     dictionaries_in_progress: RefCell<Vec<String>>,
@@ -64,7 +89,9 @@ impl<'a> Generator<'a> {
         Generator {
             defs,
             defined_types: BTreeMap::new().into(),
-            callbacks: BTreeMap::new().into(),
+            callback_impls: Vec::new().into(),
+            scopes: Vec::new(),
+            namespace_scopes: HashMap::new(),
             dictionaries_in_progress: Vec::new().into(),
             variadics: Vec::new().into(),
             constants: Vec::new().into(),
@@ -75,22 +102,6 @@ impl<'a> Generator<'a> {
 
     pub fn generate(&mut self, global: &str) -> Option<(wit::Package, metadata::Metadata)> {
         let defs = self.defs;
-        let mut wit_global_interface = wit::Interface {
-            name: "global".into(),
-            ..Default::default()
-        };
-        let mut wit_callbacks_interface = wit::Interface {
-            name: "callbacks".into(),
-            ..Default::default()
-        };
-        let mut world = wit::World {
-            name: names::identifier_to_label(global),
-            imports: vec![
-                wit::WorldItem::named("global"),
-                wit::WorldItem::named("callbacks"),
-            ],
-            ..Default::default()
-        };
 
         // global_names is the value of the [Global] extended attribute for the
         // interface named `global`. For example, the Window interface has
@@ -113,10 +124,49 @@ impl<'a> Generator<'a> {
             return None;
         };
 
+        // Set up scopes: callbacks, global, one per exposed namespace, and
+        // finally the world. Each may only `use` types from earlier scopes.
+        self.scopes.push(Scope {
+            label: "callbacks".into(),
+            external_id: None,
+            types: Vec::new(),
+            funcs: Vec::new(),
+        });
+        self.scopes.push(Scope {
+            label: "global".into(),
+            external_id: None,
+            types: Vec::new(),
+            funcs: Vec::new(),
+        });
+        let mut exposed_namespaces: Vec<(ScopeId, &Namespace)> = Vec::new();
+        for (name, namespace) in &defs.namespaces {
+            if !namespace.ext.exposure().exposed(&global_names) {
+                continue;
+            }
+            let scope: ScopeId = self.scopes.len();
+            self.scopes.push(Scope {
+                label: names::identifier_to_label(namespace.name),
+                external_id: Some(format!("wasm:js/global/{}", namespace.name)),
+                types: Vec::new(),
+                funcs: Vec::new(),
+            });
+            self.namespace_scopes.insert(*name, scope);
+            exposed_namespaces.push((scope, namespace));
+        }
+        let world_scope_id = self.scopes.len();
+        self.scopes.push(Scope {
+            label: names::identifier_to_label(global),
+            external_id: None,
+            types: Vec::new(),
+            funcs: Vec::new(),
+        });
+        assert!(self.scopes[CALLBACKS].label == "callbacks");
+        assert!(self.scopes[GLOBAL].label == "global");
+
         // Find all WebIDL interfaces that are exposed on the current global,
         // and generate resource types for all of them before moving on to
         // their members.
-        let mut exposed_interfaces: Vec<(names::Name, &Interface)> = Vec::new();
+        let mut exposed_interfaces: Vec<(names::Name, &Interface, ScopeId)> = Vec::new();
         for (name, interface) in &defs.interfaces {
             // Skip interfaces that are not exposed or not supported
             if !interface.exposed(&global_names) {
@@ -130,14 +180,6 @@ impl<'a> Generator<'a> {
                 );
                 continue;
             }
-            if interface.ext.has("LegacyNamespace") {
-                self.diagnostics.borrow_mut().dropped(
-                    "legacy-namespace",
-                    *name,
-                    "[LegacyNamespace] interfaces are not supported",
-                );
-                continue;
-            }
             if interface.ext.has("LegacyFactoryFunction") {
                 self.diagnostics.borrow_mut().dropped(
                     "legacy-factory-function",
@@ -147,26 +189,34 @@ impl<'a> Generator<'a> {
                 continue;
             }
 
-            // TODO: Name conflicts? in the end we'll have to exclude one or the other but maybe we just manually exclude things. If it's even a problem.
+            // [LegacyNamespace] interfaces go into a different scope instead
+            // of wasm:js/global.
+            let scope = match interface.ext.get("LegacyNamespace") {
+                None => GLOBAL,
+                Some(ExtAttrValue::Value(ns)) => {
+                    *self.namespace_scopes.get(ns).unwrap_or_else(|| {
+                        panic!("{name} has [LegacyNamespace={ns}] but {ns} is not exposed")
+                    })
+                }
+                Some(v) => panic!("unexpected [LegacyNamespace] value {v:?} on {name}"),
+            };
 
             let wit_name = names::identifier_to_name(interface.name, Case::Pascal);
-            self.define_type(
-                wit::TypeDef::Resource(wit::Resource {
+            self.define_resource(
+                wit::Resource {
                     name: wit_name.label.clone(),
                     external_id: wit_name.external_id.clone(),
                     parent: None, // TODO(subtyping)
                     members: Vec::new(),
                     docs: Vec::new(),
-                }),
-                /*has_resource*/ true,
+                },
+                scope,
             );
-            exposed_interfaces.push((wit_name, interface));
+            exposed_interfaces.push((wit_name, interface, scope));
         }
 
-        // TODO: Check that we have an `Error` resource type (or don't because we write our own prelude obviously)
-
         // Process the members of each interface and add their functions to their WIT types.
-        for (wit_name, interface) in exposed_interfaces.iter() {
+        for (wit_name, interface, scope) in exposed_interfaces.iter() {
             // Some members are not exposed on the current global; filter them out first.
             let exposed_members: Vec<&Member> = interface
                 .members
@@ -174,116 +224,123 @@ impl<'a> Generator<'a> {
                 .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
                 .collect();
 
-            let wit_resource_funcs =
-                self.members(interface.name, &exposed_members, Owner::Resource);
-            let Some((wit::TypeDef::Resource(r), _)) =
-                self.defined_types.get_mut().get_mut(&wit_name.label)
+            let wit_resource_funcs = self.members(
+                interface.name,
+                &exposed_members,
+                Owner::Resource { scope: *scope },
+            );
+            let Some(DefinedType {
+                def: wit::TypeDef::Resource(r),
+                ..
+            }) = self.defined_types.get_mut().get_mut(&wit_name.label)
             else {
-                unreachable!("{} should be a defined resource type", wit_name.label);
+                panic!("{} should be a defined resource type", wit_name.label);
             };
             r.members = wit_resource_funcs;
         }
 
-        // Also convert WebIDL namespaces to WIT interfaces.
-        let mut wit_interfaces_from_namespaces: Vec<wit::Interface> = Vec::new();
-        for (_, namespace) in &defs.namespaces {
-            if !namespace.ext.exposure().exposed(&global_names) {
-                continue;
-            }
+        // Also process the members of WebIDL namespaces.
+        for (scope, namespace) in exposed_namespaces {
             let exposed_members: Vec<&Member> = namespace
                 .members
                 .iter()
                 .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
                 .collect();
-            let wit_funcs = self.members(namespace.name, &exposed_members, Owner::Namespace);
-            if wit_funcs.is_empty() {
+            self.scopes[scope].funcs =
+                self.members(namespace.name, &exposed_members, Owner::Namespace);
+        }
+
+        // ====================================================================
+        // All generation is now done. Move on to building the final package.
+
+        // Move all defined types into their scopes.
+        let mut scope_from_type_name: HashMap<String, ScopeId> = HashMap::new();
+        for (name, dt) in self.defined_types.take() {
+            scope_from_type_name.insert(name, dt.scope);
+            self.scopes[dt.scope].types.push(dt.def);
+        }
+
+        // Convert each scope to a WIT interface (or the world), with `use`s
+        // for every type it references from other scopes.
+        let mut interfaces: Vec<wit::Interface> = Vec::new();
+        let mut world = wit::World::default();
+        let callback_impls = self.callback_impls.take();
+        let scopes = std::mem::take(&mut self.scopes);
+        let scope_labels: Vec<String> = scopes.iter().map(|s| s.label.clone()).collect();
+        for (id, scope) in scopes.into_iter().enumerate() {
+            // Skip empty namespaces.
+            if (GLOBAL < id && id < world_scope_id)
+                && scope.types.is_empty()
+                && scope.funcs.is_empty()
+            {
                 self.diagnostics.borrow_mut().dropped(
                     "empty-namespace",
-                    namespace.name,
+                    scope.label,
                     "namespace has no supported members",
                 );
                 continue;
             }
 
-            // All defined types must be `use`'d from the global.
-            let mut type_names: BTreeSet<String> = BTreeSet::new();
-            collect_type_names_for_funcs(&mut type_names, wit_funcs.iter());
+            // Gather all typedefs referenced by the current scope.
+            let mut referenced: BTreeSet<String> = BTreeSet::new();
+            for td in scope.types.iter() {
+                collect_type_names_from_typedef(td, &mut referenced);
+            }
+            collect_type_names_from_funcs(&mut referenced, scope.funcs.iter());
+            if id == world_scope_id {
+                for r in callback_impls.iter() {
+                    collect_type_names_from_funcs(&mut referenced, r.members.iter());
+                }
+            }
 
-            let label = names::identifier_to_label(namespace.name);
-            wit_interfaces_from_namespaces.push(wit::Interface {
-                name: label.clone(),
-                uses: vec![wit::Use {
-                    interface: "global".into(),
-                    names: type_names.into_iter().map(|n| (n, None)).collect(),
-                }],
-                funcs: wit_funcs,
+            // Generate `use` statements for all referenced typedefs.
+            let mut uses_by_scope: Vec<Vec<(String, Option<String>)>> = Vec::new();
+            uses_by_scope.resize(world_scope_id + 1, Vec::new());
+            for name in referenced {
+                let from = scope_from_type_name[&name];
+                assert!(from <= id);
+                if from != id {
+                    uses_by_scope[from].push((name, None));
+                }
+            }
+            let mut uses: Vec<wit::Use> = Vec::new();
+            for (from, names) in uses_by_scope.into_iter().enumerate() {
+                if names.is_empty() {
+                    continue;
+                }
+                uses.push(wit::Use {
+                    interface: scope_labels[from].clone(),
+                    names,
+                });
+            }
+
+            // Add definitions to the WIT world (callbacks, mostly).
+            if id == world_scope_id {
+                assert!(scope.types.is_empty() && scope.funcs.is_empty());
+                world.name = scope.label;
+                world.uses = uses;
+                for r in callback_impls {
+                    world
+                        .exports
+                        .push(wit::WorldItem::TypeDef(wit::TypeDef::Resource(r)));
+                }
+                break;
+            }
+
+            world.imports.push(wit::WorldItem::Named {
+                name: scope.label.clone(),
+                external_id: scope.external_id,
+            });
+            interfaces.push(wit::Interface {
+                name: scope.label,
+                uses,
+                types: scope.types,
+                funcs: scope.funcs,
                 ..Default::default()
             });
-            world.imports.push(wit::WorldItem::Named {
-                name: label,
-                external_id: Some(format!("wasm:js/global/{}", namespace.name)),
-            });
         }
-
-        // Transfer all defined types to the wasm:js/global interface.
-        for (td, _) in self.defined_types.borrow().values() {
-            wit_global_interface.types.push(td.clone());
-        }
-
-        // Add callback types to the wasm:js/callbacks interface and callback
-        // impls to the world's exports.
-        let mut callback_names: Vec<String> = Vec::new();
-        let mut callback_signature_type_names: BTreeSet<String> = BTreeSet::new();
-        for (name, (callback, callback_impl)) in self.callbacks.take() {
-            assert!(name == callback.name && name == callback_impl.name);
-            if self.defined_types.get_mut().contains_key(&name) {
-                self.diagnostics.borrow_mut().error(
-                    "type-conflict",
-                    &name,
-                    "a callback has the same name as another type",
-                );
-                continue;
-            }
-
-            // Also track which types were used by the callback impls.
-            for f in callback_impl.members.iter() {
-                for (_, param_type) in f.params.iter() {
-                    collect_type_names(param_type, &mut callback_signature_type_names);
-                }
-                if let Some(result_type) = &f.result {
-                    collect_type_names(result_type, &mut callback_signature_type_names);
-                }
-            }
-
-            wit_callbacks_interface
-                .types
-                .push(wit::TypeDef::Resource(callback));
-            world
-                .exports
-                .push(wit::WorldItem::TypeDef(wit::TypeDef::Resource(
-                    callback_impl,
-                )));
-            callback_names.push(name);
-        }
-
-        // The wasm:js/global interface must `use` all the callback types, and
-        // the world must `use` any types from `wasm:js/global` that appear in
-        // the callback impls' functions.
-        wit_global_interface.uses.push(wit::Use {
-            interface: "callbacks".into(),
-            names: callback_names.into_iter().map(|n| (n, None)).collect(),
-        });
-        world.uses.push(wit::Use {
-            interface: "global".into(),
-            names: callback_signature_type_names
-                .into_iter()
-                .map(|n| (n, None))
-                .collect(),
-        });
 
         // Assemble the final package.
-        let mut interfaces = vec![wit_global_interface, wit_callbacks_interface];
-        interfaces.extend(wit_interfaces_from_namespaces);
         let mut p = wit::Package {
             name: "wasm:js".into(),
             interfaces,
@@ -354,7 +411,7 @@ impl<'a> Generator<'a> {
                     let value = parsed.unwrap_or_else(|_| {
                         panic!("unsupported constant value {value} for {item}")
                     });
-                    let (interface, resource) = metadata_owner(owner, owner_kind);
+                    let (interface, resource) = self.metadata_owner(owner, owner_kind);
                     self.constants.borrow_mut().push(metadata::Constant {
                         interface,
                         resource,
@@ -461,14 +518,14 @@ impl<'a> Generator<'a> {
                     }
 
                     let annotations = match owner_kind {
-                        Owner::Resource => wit::FuncAnnotations::method(*is_static),
+                        Owner::Resource { .. } => wit::FuncAnnotations::method(*is_static),
                         Owner::Namespace => wit::FuncAnnotations::default(),
                     };
                     match self.operation(name, args, ret, annotations) {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
                             if is_variadic {
-                                let (interface, resource) = metadata_owner(owner, owner_kind);
+                                let (interface, resource) = self.metadata_owner(owner, owner_kind);
                                 self.variadics.borrow_mut().push(metadata::Variadic {
                                     interface,
                                     resource,
@@ -597,12 +654,11 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Return the type for a WebIDL callback or callback interface. This will
-    /// register the type in self.callbacks instead of self.defined_types.
+    /// Return the type for a WebIDL callback or callback interface, defining
+    /// the callback and its impl as necessary.
     fn callback_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
         let label = names::identifier_to_label(ident);
-        let exists = self.callbacks.borrow().contains_key(&label);
-        if !exists {
+        if !self.callback_exists(&label) {
             // Callback params can take resource types as own instead of borrow,
             // which is generally better for bindings.
             let (args, ret) = self.callback_signature(ident)?;
@@ -625,20 +681,27 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Saves a callback and its callback impl for later, unless a callback
-    /// with this name already exists. The impl's `call` method takes `params`
-    /// and returns `result<ok_type, error>`.
-    ///
-    /// This does not go into defined_types because it gets defined on
-    /// wasm:js/callbacks instead of wasm:js/global, but it gets checked for
-    /// duplicates in a similar fashion.
+    /// Whether a callback with this name has already been defined.
+    fn callback_exists(&self, label: &str) -> bool {
+        matches!(
+            self.defined_types.borrow().get(label),
+            Some(DefinedType {
+                scope: CALLBACKS,
+                ..
+            })
+        )
+    }
+
+    /// Defines a callback and its callback impl if they do not exist. The
+    /// impl's `call` method takes `params` and returns
+    /// `result<ok_type, error>`.
     fn define_callback(
         &self,
         label: String,
         params: Vec<(String, wit::Type)>,
         ok_type: Option<wit::Type>,
     ) -> Result<(), Unsupported> {
-        if self.callbacks.borrow().contains_key(&label) {
+        if self.callback_exists(&label) {
             return Ok(());
         }
 
@@ -664,9 +727,8 @@ impl<'a> Generator<'a> {
             members: vec![self.callback_constructor(), call_func],
             docs: Vec::new(),
         };
-        self.callbacks
-            .borrow_mut()
-            .insert(label, (callback, callback_impl));
+        self.define_resource(callback, CALLBACKS);
+        self.callback_impls.borrow_mut().push(callback_impl);
         Ok(())
     }
 
@@ -691,8 +753,8 @@ impl<'a> Generator<'a> {
             // its callbacks because a) the callbacks' type names are
             // predictable, and b) the callbacks need Promise<any>, but
             // defining that first causes us to infinitely recurse.
-            self.define_type(
-                wit::TypeDef::Resource(wit::Resource {
+            self.define_resource(
+                wit::Resource {
                     name: label.clone(),
                     external_id: (label != PROMISE).then(|| "Promise".into()),
                     parent: None,
@@ -726,8 +788,8 @@ impl<'a> Generator<'a> {
                         docs: "".into(), // TODO(docs)
                     }],
                     docs: Vec::new(),
-                }),
-                true,
+                },
+                GLOBAL,
             );
 
             // Define fulfilled/rejected callback resource types, both of which
@@ -1016,7 +1078,10 @@ impl<'a> Generator<'a> {
         let wit_name = names::identifier_to_label(ident);
         if !matches!(
             self.defined_types.borrow().get(&wit_name),
-            Some((wit::TypeDef::Resource(_), _))
+            Some(DefinedType {
+                def: wit::TypeDef::Resource(_),
+                ..
+            })
         ) {
             return None;
         }
@@ -1331,7 +1396,7 @@ impl<'a> Generator<'a> {
 
     fn defined_type(&self, name: impl Into<String>) -> wit::Type {
         let name = name.into();
-        let has_resource = self.defined_types.borrow().get(&name.clone()).unwrap().1;
+        let has_resource = self.defined_types.borrow()[&name].has_resource;
         wit::Type {
             kind: wit::TypeKind::Defined(name),
             has_resource,
@@ -1340,7 +1405,7 @@ impl<'a> Generator<'a> {
 
     fn borrow_type(&self, name: impl Into<String>) -> wit::Type {
         let name = name.into();
-        let has_resource = self.defined_types.borrow().get(&name.clone()).unwrap().1;
+        let has_resource = self.defined_types.borrow()[&name].has_resource;
         wit::Type {
             kind: wit::TypeKind::Borrow(name),
             has_resource,
@@ -1358,22 +1423,51 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Save a new type definition, or emit an error if the name conflicts with
-    /// an existing type.
+    /// Save a new non-resource type definition. Automatically chooses a scope.
     fn define_type(&self, td: wit::TypeDef, has_resource: bool) {
+        assert!(
+            !matches!(td, wit::TypeDef::Resource(_)),
+            "resources must be defined with define_resource"
+        );
+        let mut referenced: BTreeSet<String> = BTreeSet::new();
+        collect_type_names_from_typedef(&td, &mut referenced);
+        let mut scope = GLOBAL;
+        {
+            let defined_types = self.defined_types.borrow();
+            for name in referenced.iter() {
+                scope = usize::max(scope, defined_types[name].scope);
+            }
+        }
+        self._save_defined_type(DefinedType {
+            def: td,
+            has_resource,
+            scope,
+        });
+    }
+
+    /// Save a new resource type definition in the given scope.
+    fn define_resource(&self, r: wit::Resource, scope: ScopeId) {
+        self._save_defined_type(DefinedType {
+            def: wit::TypeDef::Resource(r),
+            has_resource: true,
+            scope,
+        });
+    }
+
+    fn _save_defined_type(&self, dt: DefinedType) {
         let mut defined_types = self.defined_types.borrow_mut();
-        match defined_types.get(td.name()) {
-            Some((existing, _)) => {
-                if *existing != td {
+        match defined_types.get(dt.def.name()) {
+            Some(existing) => {
+                if existing.def != dt.def {
                     self.diagnostics.borrow_mut().error(
                         "type-conflict",
-                        td.name(),
+                        dt.def.name(),
                         "two different types were generated with this name",
                     );
                 }
             }
             None => {
-                defined_types.insert(td.name().clone(), (td, has_resource));
+                defined_types.insert(dt.def.name().clone(), dt);
             }
         }
     }
@@ -1418,7 +1512,11 @@ impl<'a> Generator<'a> {
         let mut out: Vec<wit::Type> = Vec::with_capacity(case_types.len());
         for t in case_types {
             if let wit::TypeKind::Defined(name) = &t.kind {
-                if let Some((wit::TypeDef::Union { cases, .. }, _)) = defined_types.get(name) {
+                if let Some(DefinedType {
+                    def: wit::TypeDef::Union { cases, .. },
+                    ..
+                }) = defined_types.get(name)
+                {
                     out.extend(cases.iter().map(|c| c.ty.clone()));
                     continue;
                 }
@@ -1427,21 +1525,24 @@ impl<'a> Generator<'a> {
         }
         out
     }
+
+    /// Returns the WIT interface and resource (if any) for a member of the
+    /// given WebIDL interface or namespace, for use in the metadata.
+    fn metadata_owner(&self, owner: &str, owner_kind: Owner) -> (String, Option<String>) {
+        match owner_kind {
+            Owner::Resource { scope } => (
+                self.scopes[scope].label.clone(),
+                Some(names::identifier_to_label(owner)),
+            ),
+            Owner::Namespace => (names::identifier_to_label(owner), None),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Owner {
-    Resource,
+    Resource { scope: ScopeId },
     Namespace,
-}
-
-/// Returns the WIT interface and resource (if any) for a member of the given
-/// WebIDL interface or namespace, for use in the metadata.
-fn metadata_owner(owner: &str, owner_kind: Owner) -> (String, Option<String>) {
-    match owner_kind {
-        Owner::Resource => ("global".into(), Some(names::identifier_to_label(owner))),
-        Owner::Namespace => (names::identifier_to_label(owner), None),
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1453,42 +1554,62 @@ enum Pos {
     Result,
 }
 
-fn collect_type_names_for_funcs<'a>(
+fn collect_type_names_from_funcs<'a>(
     out: &mut BTreeSet<String>,
     funcs: impl IntoIterator<Item = &'a wit::Func>,
 ) {
     for f in funcs {
         for (_, param_type) in f.params.iter() {
-            collect_type_names(param_type, out);
+            collect_type_names_from_type(param_type, out);
         }
         if let Some(result_type) = &f.result {
-            collect_type_names(result_type, out);
+            collect_type_names_from_type(result_type, out);
         }
     }
 }
 
 /// Collects the names of all defined types referenced by a WIT type.
-fn collect_type_names(t: &wit::Type, out: &mut BTreeSet<String>) {
+fn collect_type_names_from_type(t: &wit::Type, out: &mut BTreeSet<String>) {
     use wit::TypeKind as TK;
 
     match &t.kind {
-        TK::List(t) | TK::Option(t) => collect_type_names(t, out),
+        TK::List(t) | TK::Option(t) => collect_type_names_from_type(t, out),
         TK::Result(v, e) => {
             if let Some(v) = v {
-                collect_type_names(v, out);
+                collect_type_names_from_type(v, out);
             }
             if let Some(e) = e {
-                collect_type_names(e, out);
+                collect_type_names_from_type(e, out);
             }
         }
         TK::Map(k, v) => {
-            collect_type_names(k, out);
-            collect_type_names(v, out);
+            collect_type_names_from_type(k, out);
+            collect_type_names_from_type(v, out);
         }
         TK::Defined(n) | TK::Borrow(n) => {
             out.insert(n.clone());
         }
         _ => {}
+    }
+}
+
+/// Collects the names of all defined types referenced by a WIT type
+/// definition.
+fn collect_type_names_from_typedef(td: &wit::TypeDef, out: &mut BTreeSet<String>) {
+    match td {
+        wit::TypeDef::Resource(r) => collect_type_names_from_funcs(out, r.members.iter()),
+        wit::TypeDef::Record { fields, .. } => {
+            for (_, ty) in fields.iter() {
+                collect_type_names_from_type(ty, out);
+            }
+        }
+        wit::TypeDef::Enum { .. } => {}
+        wit::TypeDef::Alias { ty, .. } => collect_type_names_from_type(ty, out),
+        wit::TypeDef::Union { cases, .. } => {
+            for c in cases.iter() {
+                collect_type_names_from_type(&c.ty, out);
+            }
+        }
     }
 }
 
