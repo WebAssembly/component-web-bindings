@@ -48,8 +48,7 @@ const GLOBAL: ScopeId = 1;
 /// A WIT interface or world that types and funcs can be emitted into.
 struct Scope {
     /// Name of the eventual WIT interface, e.g. `callbacks`
-    label: String,
-    external_id: Option<String>,
+    name: names::Name,
     types: Vec<wit::TypeDef>,
     funcs: Vec<wit::Func>,
 }
@@ -126,42 +125,28 @@ impl<'a> Generator<'a> {
 
         // Set up scopes: callbacks, global, one per exposed namespace, and
         // finally the world. Each may only `use` types from earlier scopes.
-        self.scopes.push(Scope {
-            label: "callbacks".into(),
-            external_id: None,
-            types: Vec::new(),
-            funcs: Vec::new(),
-        });
-        self.scopes.push(Scope {
-            label: "global".into(),
-            external_id: None,
-            types: Vec::new(),
-            funcs: Vec::new(),
-        });
+        self.push_scope("callbacks".into());
+        self.push_scope("global".into());
         let mut exposed_namespaces: Vec<(ScopeId, &Namespace)> = Vec::new();
         for (name, namespace) in &defs.namespaces {
             if !namespace.ext.exposure().exposed(&global_names) {
                 continue;
             }
             let scope: ScopeId = self.scopes.len();
-            self.scopes.push(Scope {
+            self.push_scope(names::Name {
                 label: names::identifier_to_label(namespace.name),
                 external_id: Some(format!("wasm:js/global/{}", namespace.name)),
-                types: Vec::new(),
-                funcs: Vec::new(),
             });
             self.namespace_scopes.insert(*name, scope);
             exposed_namespaces.push((scope, namespace));
         }
+        // wasm:js/cast, per the web preview conventions.
+        let cast_scope_id = self.scopes.len();
+        self.push_scope("cast".into());
         let world_scope_id = self.scopes.len();
-        self.scopes.push(Scope {
-            label: names::identifier_to_label(global),
-            external_id: None,
-            types: Vec::new(),
-            funcs: Vec::new(),
-        });
-        assert!(self.scopes[CALLBACKS].label == "callbacks");
-        assert!(self.scopes[GLOBAL].label == "global");
+        self.push_scope(names::identifier_to_label(global).into());
+        assert!(self.scopes[CALLBACKS].name.label == "callbacks");
+        assert!(self.scopes[GLOBAL].name.label == "global");
 
         // Find all WebIDL interfaces that are exposed on the current global,
         // and generate resource types for all of them before moving on to
@@ -250,6 +235,57 @@ impl<'a> Generator<'a> {
                 self.members(namespace.name, &exposed_members, Owner::Namespace);
         }
 
+        // Generate wasm:js/cast functions for each interface.
+        let mut resource_from_ident: HashMap<&str, (&str, ScopeId)> = HashMap::new();
+        for (wit_name, interface, scope) in exposed_interfaces.iter() {
+            resource_from_ident.insert(interface.name, (wit_name.label.as_str(), *scope));
+        }
+        let mut hierarchy: BTreeMap<&str, metadata::ResourceHierarchy> = BTreeMap::new();
+        let mut cast_funcs: Vec<wit::Func> = Vec::new();
+        for (wit_name, interface, scope) in exposed_interfaces.iter() {
+            let child = wit_name.label.as_str();
+            let mut next = interface.parent;
+            while let Some(ident) = next {
+                next = defs.interfaces[ident].parent;
+                let Some(&(ancestor, ancestor_scope)) = resource_from_ident.get(ident) else {
+                    continue;
+                };
+
+                cast_funcs.push(wit::Func {
+                    name: format!("{child}-to-{ancestor}"),
+                    external_id: None,
+                    annotations: wit::FuncAnnotations::default(),
+                    params: vec![("value".into(), self.borrow_type(child))],
+                    result: Some(self.defined_type(ancestor)),
+                    docs: "".into(),
+                });
+                cast_funcs.push(wit::Func {
+                    name: format!("{ancestor}-to-{child}"),
+                    external_id: None,
+                    annotations: wit::FuncAnnotations::default(),
+                    params: vec![("value".into(), self.borrow_type(ancestor))],
+                    result: Some(self.result_type(Some(self.defined_type(child)), None)),
+                    docs: "".into(),
+                });
+
+                hierarchy
+                    .entry(child)
+                    .or_insert_with(|| self.resource_hierarchy(child, *scope))
+                    .ancestors
+                    .push(ancestor.into());
+                hierarchy
+                    .entry(ancestor)
+                    .or_insert_with(|| self.resource_hierarchy(ancestor, ancestor_scope))
+                    .descendants
+                    .push(child.into());
+            }
+        }
+        self.scopes[cast_scope_id].funcs = cast_funcs;
+        let mut hierarchy: Vec<metadata::ResourceHierarchy> = hierarchy.into_values().collect();
+        for h in hierarchy.iter_mut() {
+            h.descendants.sort_by(|a, b| wit::name_cmp(a, b));
+        }
+
         // ====================================================================
         // All generation is now done. Move on to building the final package.
 
@@ -266,7 +302,7 @@ impl<'a> Generator<'a> {
         let mut world = wit::World::default();
         let callback_impls = self.callback_impls.take();
         let scopes = std::mem::take(&mut self.scopes);
-        let scope_labels: Vec<String> = scopes.iter().map(|s| s.label.clone()).collect();
+        let scope_labels: Vec<String> = scopes.iter().map(|s| s.name.label.clone()).collect();
         for (id, scope) in scopes.into_iter().enumerate() {
             // Skip empty namespaces.
             if (GLOBAL < id && id < world_scope_id)
@@ -275,7 +311,7 @@ impl<'a> Generator<'a> {
             {
                 self.diagnostics.borrow_mut().dropped(
                     "empty-namespace",
-                    scope.label,
+                    scope.name.label,
                     "namespace has no supported members",
                 );
                 continue;
@@ -317,7 +353,7 @@ impl<'a> Generator<'a> {
             // Add definitions to the WIT world (callbacks, mostly).
             if id == world_scope_id {
                 assert!(scope.types.is_empty() && scope.funcs.is_empty());
-                world.name = scope.label;
+                world.name = scope.name.label;
                 world.uses = uses;
                 for r in callback_impls {
                     world
@@ -328,11 +364,11 @@ impl<'a> Generator<'a> {
             }
 
             world.imports.push(wit::WorldItem::Named {
-                name: scope.label.clone(),
-                external_id: scope.external_id,
+                name: scope.name.label.clone(),
+                external_id: scope.name.external_id,
             });
             interfaces.push(wit::Interface {
-                name: scope.label,
+                name: scope.name.label,
                 uses,
                 types: scope.types,
                 funcs: scope.funcs,
@@ -362,8 +398,17 @@ impl<'a> Generator<'a> {
             variadics: self.variadics.take(),
             constants: self.constants.take(),
             enums,
+            hierarchy,
         };
         Some((p, metadata))
+    }
+
+    fn push_scope(&mut self, name: names::Name) {
+        self.scopes.push(Scope {
+            name,
+            types: Vec::new(),
+            funcs: Vec::new(),
+        });
     }
 
     // Return the WIT functions for a given interface or namespace.
@@ -1531,10 +1576,20 @@ impl<'a> Generator<'a> {
     fn metadata_owner(&self, owner: &str, owner_kind: Owner) -> (String, Option<String>) {
         match owner_kind {
             Owner::Resource { scope } => (
-                self.scopes[scope].label.clone(),
+                self.scopes[scope].name.label.clone(),
                 Some(names::identifier_to_label(owner)),
             ),
             Owner::Namespace => (names::identifier_to_label(owner), None),
+        }
+    }
+
+    /// An empty metadata hierarchy entry for a resource.
+    fn resource_hierarchy(&self, resource: &str, scope: ScopeId) -> metadata::ResourceHierarchy {
+        metadata::ResourceHierarchy {
+            interface: self.scopes[scope].name.label.clone(),
+            resource: resource.into(),
+            ancestors: Vec::new(),
+            descendants: Vec::new(),
         }
     }
 }

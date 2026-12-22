@@ -241,13 +241,21 @@ fn emit_type(w: &mut impl Write, t: &wit::Type) -> Result<()> {
             emit_type(w, inner)?;
             write!(w, ">")?;
         }
-        TK::Result(p, e) => {
-            write!(w, "result<")?;
-            emit_opt_type(w, p)?;
-            write!(w, ", ")?;
-            emit_opt_type(w, e)?;
-            write!(w, ">")?;
-        }
+        TK::Result(p, e) => match (p, e) {
+            (None, None) => write!(w, "result")?,
+            (Some(p), None) => {
+                write!(w, "result<")?;
+                emit_type(w, p)?;
+                write!(w, ">")?;
+            }
+            (p, Some(_)) => {
+                write!(w, "result<")?;
+                emit_opt_type(w, p)?;
+                write!(w, ", ")?;
+                emit_opt_type(w, e)?;
+                write!(w, ">")?;
+            }
+        },
         TK::Map(k, v) => {
             write!(w, "map<")?;
             emit_type(w, k)?;

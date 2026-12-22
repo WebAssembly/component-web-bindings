@@ -14,6 +14,24 @@ pub struct Metadata {
     /// WebIDL enums, which are also basically just constants (but strings this
     /// time).
     pub enums: Vec<Enum>,
+    /// The inheritance hierarchy of resources, for wasm:js/cast functions.
+    /// Every (resource, ancestor) pair has a `{resource}-to-{ancestor}`
+    /// upcast and a fallible `{ancestor}-to-{resource}` downcast.
+    pub hierarchy: Vec<ResourceHierarchy>,
+}
+
+#[derive(Serialize)]
+pub struct ResourceHierarchy {
+    /// The WIT interface containing the resource, e.g. `global`.
+    pub interface: String,
+    /// The resource name, e.g. `HTML-element`.
+    pub resource: String,
+    /// Resource names of all WebIDL ancestors, nearest first, e.g.
+    /// `["element", "node", "event-target"]`.
+    pub ancestors: Vec<String>,
+    /// Resource names of all WebIDL descendants, e.g.
+    /// `["HTML-image-element", ...]`.
+    pub descendants: Vec<String>,
 }
 
 #[derive(Serialize)]

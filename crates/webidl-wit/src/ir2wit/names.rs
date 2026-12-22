@@ -6,6 +6,24 @@ pub struct Name {
     pub external_id: Option<String>,
 }
 
+impl From<&str> for Name {
+    fn from(value: &str) -> Self {
+        Name {
+            label: value.into(),
+            external_id: None,
+        }
+    }
+}
+
+impl From<String> for Name {
+    fn from(value: String) -> Self {
+        Name {
+            label: value,
+            external_id: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Case {
     Camel,
