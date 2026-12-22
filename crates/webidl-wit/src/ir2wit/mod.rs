@@ -13,6 +13,11 @@ use crate::{
     metadata, wit,
 };
 
+const PROMISE: &str = "promise";
+const PROMISE_ANY: &str = "promise-js-value";
+const ANY_OR_PROMISE_ANY: &str = "f64-or-string-or-object-or-promise-js-value"; // TODO: Wow this sucks!!!
+const REJECTED: &str = "rejected";
+
 const MAX_VARIADIC_ARGS: usize = 16;
 
 /// Some WebIDL typedefs have well-known mappings in our bindings. For example,
@@ -101,6 +106,14 @@ impl<'a> Generator<'a> {
             );
             return None;
         };
+
+        // Pre-register the resource types for Promise<any>, which are required
+        // by all other resources.
+        if let Err(e) = self.promise_type(&Type::Any, Pos::Result) {
+            self.diagnostics
+                .borrow_mut()
+                .error(e.kind(), PROMISE_ANY, e.to_string());
+        }
 
         // Find all WebIDL interfaces that are exposed on the current global,
         // and generate resource types for all of them before moving on to
@@ -574,54 +587,22 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Return the type for a WebIDL callback or callback interface. This does
-    /// not add the callback as a "defined type" because it will not live on
-    /// wasm:js/global, but instead tracks the callback and its impl for later.
+    /// Return the type for a WebIDL callback or callback interface. This will
+    /// register the type in self.callbacks instead of self.defined_types.
     fn callback_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
         let label = names::identifier_to_label(ident);
         let exists = self.callbacks.borrow().contains_key(&label);
         if !exists {
-            // Save the callback's name and associated resource types for later.
-
             // Callback params can take resource types as own instead of borrow,
-            // which is generally better for bindings, so we make the params use
-            // "result" mode. Sorry, can't think of a better name for that enum
-            // right now.
+            // which is generally better for bindings.
             let (args, ret) = self.callback_signature(ident)?;
-            let params = self.params(args, Pos::Result)?;
-            let call_func = wit::Func {
-                name: "call".into(),
-                external_id: None,
-                annotations: wit::FuncAnnotations::method(false),
-                params,
-                result: Some(self.result_type(
-                    match ret {
-                        Type::Undefined => None,
-                        t => Some(self.type_to_wit(t, Pos::Result)?),
-                    },
-                    Some(self.error_type()),
-                )),
-                docs: "".into(), // TODO(docs)
+            let params = self.params(args, Pos::Param { own: true })?;
+            let ok_type = match ret {
+                Type::Undefined => None,
+                Type::Promise(t) => Some(self.promise_or_value_type(t, Pos::Result)?),
+                t => Some(self.type_to_wit(t, Pos::Result)?),
             };
-
-            let callback = wit::Resource {
-                name: label.clone(),
-                external_id: None,
-                parent: None,
-                members: vec![self.callback_constructor()],
-                docs: Vec::new(),
-            };
-            let callback_impl = wit::Resource {
-                name: label.clone(),
-                external_id: None,
-                parent: None,
-                members: vec![self.callback_constructor(), call_func],
-                docs: Vec::new(),
-            };
-
-            self.callbacks
-                .borrow_mut()
-                .insert(label.clone(), (callback, callback_impl));
+            self.define_callback(label.clone(), params, ok_type)?;
         }
 
         let kind = match pos {
@@ -631,6 +612,174 @@ impl<'a> Generator<'a> {
         Ok(wit::Type {
             kind,
             has_resource: true,
+        })
+    }
+
+    /// Saves a callback and its callback impl for later, unless a callback
+    /// with this name already exists. The impl's `call` method takes `params`
+    /// and returns `result<ok_type, error>`.
+    ///
+    /// This does not go into defined_types because it gets defined on
+    /// wasm:js/callbacks instead of wasm:js/global, but it gets checked for
+    /// duplicates in a similar fashion.
+    fn define_callback(
+        &self,
+        label: String,
+        params: Vec<(String, wit::Type)>,
+        ok_type: Option<wit::Type>,
+    ) -> Result<(), Unsupported> {
+        if self.callbacks.borrow().contains_key(&label) {
+            return Ok(());
+        }
+
+        let call_func = wit::Func {
+            name: "call".into(),
+            external_id: None,
+            annotations: wit::FuncAnnotations::method(false),
+            params,
+            result: Some(self.result_type(ok_type, Some(self.error_type()))),
+            docs: "".into(), // TODO(docs)
+        };
+        let callback = wit::Resource {
+            name: label.clone(),
+            external_id: None,
+            parent: None,
+            members: vec![self.callback_constructor()],
+            docs: Vec::new(),
+        };
+        let callback_impl = wit::Resource {
+            name: label.clone(),
+            external_id: None,
+            parent: None,
+            members: vec![self.callback_constructor(), call_func],
+            docs: Vec::new(),
+        };
+        self.callbacks
+            .borrow_mut()
+            .insert(label, (callback, callback_impl));
+        Ok(())
+    }
+
+    /// Returns a handle to the promise resource for `Promise<t>`, defining
+    /// the resource and its `then` callbacks if necessary.
+    fn promise_type(&self, fulfilled_type: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
+        let fulfilled_type_wit = match fulfilled_type {
+            Type::Undefined => None,
+            t => Some(self.type_to_wit(t, Pos::Result)?),
+        };
+        let (label, fulfilled_label) = match &fulfilled_type_wit {
+            None => (PROMISE.to_string(), "fulfilled".to_string()),
+            Some(vt) => {
+                let suffix = promise_suffix(vt);
+                (format!("promise-{suffix}"), format!("fulfilled-{suffix}"))
+            }
+        };
+
+        let exists = self.defined_types.borrow().contains_key(&label);
+        if !exists {
+            // Define fulfilled/rejected callback resource types, both of which
+            // allow guest code to return option<any | Promise<any>>.
+            //
+            // We have to be careful - if we are currently defining
+            // Promise<any>, we might infinitely recurse because
+            // self.promise_type will find that Promise<any> is not yet
+            // defined! So we guard that here.
+            let (promise_any, any_or_promise_any) = match fulfilled_type == &Type::Any {
+                true => (
+                    wit::Type {
+                        kind: wit::TypeKind::Defined(PROMISE_ANY.into()),
+                        has_resource: true,
+                    },
+                    wit::Type {
+                        kind: wit::TypeKind::Defined(ANY_OR_PROMISE_ANY.into()),
+                        has_resource: true,
+                    },
+                ),
+                false => (
+                    self.promise_type(&Type::Any, pos)?,
+                    self.option_type(self.promise_or_value_type(&Type::Any, Pos::Result)?),
+                ),
+            };
+            self.define_callback(
+                fulfilled_label.clone(),
+                match fulfilled_type_wit {
+                    None => Vec::new(),
+                    Some(vt) => vec![("value".into(), vt)],
+                },
+                Some(any_or_promise_any.clone()),
+            )?;
+            self.define_callback(
+                REJECTED.into(),
+                vec![("reason".into(), self.js_value_type(Pos::Result)?)],
+                Some(any_or_promise_any),
+            )?;
+
+            // Define the promise's resource type.
+            self.define_type(
+                wit::TypeDef::Resource(wit::Resource {
+                    name: label.clone(),
+                    external_id: (label != PROMISE).then(|| "Promise".into()),
+                    parent: None,
+                    members: vec![wit::Func {
+                        name: "then".into(),
+                        external_id: None,
+                        annotations: wit::FuncAnnotations::method(false),
+                        params: vec![
+                            (
+                                "on-fulfilled".into(),
+                                self.option_type(wit::Type {
+                                    kind: wit::TypeKind::Borrow(fulfilled_label.into()),
+                                    has_resource: true,
+                                }),
+                            ),
+                            (
+                                "on-rejected".into(),
+                                self.option_type(wit::Type {
+                                    kind: wit::TypeKind::Borrow(REJECTED.into()),
+                                    has_resource: true,
+                                }),
+                            ),
+                        ],
+                        result: Some(self.result_type(Some(promise_any), Some(self.error_type()))),
+                        docs: "".into(), // TODO(docs)
+                    }],
+                    docs: Vec::new(),
+                }),
+                true,
+            );
+        }
+
+        Ok(match pos {
+            Pos::Param { own: false } => self.borrow_type(label),
+            Pos::Param { own: true } | Pos::Result => self.defined_type(label),
+        })
+    }
+
+    /// When passing a Promise value to the host, you can always pass either a
+    /// T or a Promise that resolves to T. We make unions for these cases.
+    fn promise_or_value_type(&self, t: &Type, pos: Pos) -> Result<wit::Type, Unsupported> {
+        let promise = self.promise_type(t, pos)?;
+        if *t == Type::Undefined {
+            // No need for a union because we can just use `option`.
+            return Ok(self.option_type(promise));
+        }
+
+        let mut flattened_types: Vec<&Type> = Vec::new();
+        let mut nullable = false;
+        self.flatten_webidl_union(t, &mut flattened_types, &mut nullable);
+
+        // flatten_union doesn't necessarily avoid WIT unions - for example, if
+        // it comes up with WebIDL `any`, that may map to WIT `js-value`. If we
+        // want to make a union of that and other WIT types, then we have to
+        // avoid nesting somehow, so we flatten one more time at the WIT level.
+        let mut case_types: Vec<wit::Type> = vec![promise];
+        for ft in flattened_types {
+            case_types.push(self.type_to_wit(ft, pos)?);
+        }
+        let union_type = self.define_union(self.flatten_wit_union(case_types), None, pos);
+        Ok(match nullable {
+            true => self.option_type(union_type),
+            false => union_type,
         })
     }
 
@@ -733,7 +882,14 @@ impl<'a> Generator<'a> {
                 }
                 Pos::Result => self.map_type(self.type_to_wit(k, pos)?, self.type_to_wit(v, pos)?),
             },
-            Type::Promise(_) => return Err(Unsupported::Unsupported("Promise".into())),
+            Type::Promise(t) => match pos {
+                // TODO: This is maybe right but definitely confusing. There's
+                // nothing about ownership that determines whether we use
+                // `Promise<T>` vs. `T | Promise<T>`; it's just a matter of
+                // where we happen to use the various forms of Pos.
+                Pos::Param { own: false } => self.promise_or_value_type(t, pos)?,
+                Pos::Param { own: true } | Pos::Result => self.promise_type(t, pos)?,
+            },
             Type::Union(_) => self.union_type(t, None, pos)?,
             Type::Nullable(t) => self.option_type(self.type_to_wit(t, pos)?),
             Type::Named(n) => self.named_webidl_type(n, pos)?,
@@ -946,7 +1102,7 @@ impl<'a> Generator<'a> {
         // Flatten WebIDL types to a single list and extract nullability.
         let mut flattened_types: Vec<&Type> = Vec::new();
         let mut nullable = false;
-        self.flatten_union(t, &mut flattened_types, &mut nullable);
+        self.flatten_webidl_union(t, &mut flattened_types, &mut nullable);
 
         // Convert flattened WebIDL types to WIT types and deduplicate them.
         let mut unique_wit_types: Vec<wit::Type> = Vec::new();
@@ -1103,10 +1259,9 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Computes the flattened member types of a union, per WebIDL: nested
-    /// unions and typedefs are expanded, and nullability is extracted into
-    /// `nullable`.
-    fn flatten_union<'t, 's>(
+    /// Flattens a WebIDL union into a list of non-nullable WebIDL types, plus
+    /// whether any nullable type was present.
+    fn flatten_webidl_union<'t, 's>(
         &'t self,
         t: &'t Type<'s>,
         out: &mut Vec<&'t Type<'s>>,
@@ -1117,12 +1272,12 @@ impl<'a> Generator<'a> {
         match t {
             Type::Union(members) => {
                 for m in members.iter() {
-                    self.flatten_union(m, out, nullable);
+                    self.flatten_webidl_union(m, out, nullable);
                 }
             }
             Type::Nullable(t) => {
                 *nullable = true;
-                self.flatten_union(t, out, nullable);
+                self.flatten_webidl_union(t, out, nullable);
             }
             Type::Named(n) if !WELL_KNOWN_TYPEDEFS.contains(n) => match self.defs.typedefs.get(n) {
                 Some(target) => {
@@ -1131,12 +1286,27 @@ impl<'a> Generator<'a> {
                             .is_none(), // NOTE: pos doesn't actually matter, we just need to check the Some-ness
                         "overridden typedef {n} cannot be flattened into a union",
                     );
-                    self.flatten_union(target, out, nullable)
+                    self.flatten_webidl_union(target, out, nullable)
                 }
                 None => out.push(t),
             },
             _ => out.push(t),
         }
+    }
+
+    fn flatten_wit_union(&self, case_types: Vec<wit::Type>) -> Vec<wit::Type> {
+        let defined_types = self.defined_types.borrow();
+        let mut out: Vec<wit::Type> = Vec::with_capacity(case_types.len());
+        for t in case_types {
+            if let wit::TypeKind::Defined(name) = &t.kind {
+                if let Some((wit::TypeDef::Union { cases, .. }, _)) = defined_types.get(name) {
+                    out.extend(cases.iter().map(|c| c.ty.clone()));
+                    continue;
+                }
+            }
+            out.push(t);
+        }
+        out
     }
 }
 
@@ -1224,6 +1394,24 @@ fn union_case_label(t: &wit::Type) -> String {
         TK::Map(k, v) => format!("{}-{}-map", union_case_label(k), union_case_label(v)),
         TK::Defined(n) | TK::Borrow(n) => names::identifier_to_label(n),
         TK::Option(_) | TK::Result(..) => unreachable!(),
+    }
+}
+
+/// Derives a suffix that can come after `promise-` or `fulfilled-` for our
+/// Promise setup.
+fn promise_suffix(t: &wit::Type) -> String {
+    use wit::TypeKind as TK;
+
+    match &t.kind {
+        TK::Option(t) => format!("optional-{}", promise_suffix(t)),
+        TK::List(t) => format!("{}-list", promise_suffix(t)),
+        TK::Map(k, v) => format!("map-{}-{}", promise_suffix(k), promise_suffix(v)),
+        // Promise values are always owned, so the -own suffix is noise.
+        TK::Defined(n) => match n.strip_suffix("-own") {
+            Some(n) => n.into(),
+            None => n.clone(),
+        },
+        _ => union_case_label(t),
     }
 }
 
