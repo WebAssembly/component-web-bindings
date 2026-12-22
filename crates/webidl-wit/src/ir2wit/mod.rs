@@ -15,7 +15,6 @@ use crate::{
 
 const PROMISE: &str = "promise";
 const PROMISE_ANY: &str = "promise-js-value";
-const ANY_OR_PROMISE_ANY: &str = "f64-or-string-or-object-or-promise-js-value"; // TODO: Wow this sucks!!!
 const REJECTED: &str = "rejected";
 
 const MAX_VARIADIC_ARGS: usize = 16;
@@ -106,14 +105,6 @@ impl<'a> Generator<'a> {
             );
             return None;
         };
-
-        // Pre-register the resource types for Promise<any>, which are required
-        // by all other resources.
-        if let Err(e) = self.promise_type(&Type::Any, Pos::Result) {
-            self.diagnostics
-                .borrow_mut()
-                .error(e.kind(), PROMISE_ANY, e.to_string());
-        }
 
         // Find all WebIDL interfaces that are exposed on the current global,
         // and generate resource types for all of them before moving on to
@@ -677,44 +668,10 @@ impl<'a> Generator<'a> {
 
         let exists = self.defined_types.borrow().contains_key(&label);
         if !exists {
-            // Define fulfilled/rejected callback resource types, both of which
-            // allow guest code to return option<any | Promise<any>>.
-            //
-            // We have to be careful - if we are currently defining
-            // Promise<any>, we might infinitely recurse because
-            // self.promise_type will find that Promise<any> is not yet
-            // defined! So we guard that here.
-            let (promise_any, any_or_promise_any) = match fulfilled_type == &Type::Any {
-                true => (
-                    wit::Type {
-                        kind: wit::TypeKind::Defined(PROMISE_ANY.into()),
-                        has_resource: true,
-                    },
-                    wit::Type {
-                        kind: wit::TypeKind::Defined(ANY_OR_PROMISE_ANY.into()),
-                        has_resource: true,
-                    },
-                ),
-                false => (
-                    self.promise_type(&Type::Any, pos)?,
-                    self.option_type(self.promise_or_value_type(&Type::Any, Pos::Result)?),
-                ),
-            };
-            self.define_callback(
-                fulfilled_label.clone(),
-                match fulfilled_type_wit {
-                    None => Vec::new(),
-                    Some(vt) => vec![("value".into(), vt)],
-                },
-                Some(any_or_promise_any.clone()),
-            )?;
-            self.define_callback(
-                REJECTED.into(),
-                vec![("reason".into(), self.js_value_type(Pos::Result)?)],
-                Some(any_or_promise_any),
-            )?;
-
-            // Define the promise's resource type.
+            // Defines the promise's resource type. We do this before we define
+            // its callbacks because a) the callbacks' type names are
+            // predictable, and b) the callbacks need Promise<any>, but
+            // defining that first causes us to infinitely recurse.
             self.define_type(
                 wit::TypeDef::Resource(wit::Resource {
                     name: label.clone(),
@@ -728,7 +685,7 @@ impl<'a> Generator<'a> {
                             (
                                 "on-fulfilled".into(),
                                 self.option_type(wit::Type {
-                                    kind: wit::TypeKind::Borrow(fulfilled_label.into()),
+                                    kind: wit::TypeKind::Borrow(fulfilled_label.clone()),
                                     has_resource: true,
                                 }),
                             ),
@@ -740,13 +697,38 @@ impl<'a> Generator<'a> {
                                 }),
                             ),
                         ],
-                        result: Some(self.result_type(Some(promise_any), Some(self.error_type()))),
+                        result: Some(self.result_type(
+                            Some(wit::Type {
+                                kind: wit::TypeKind::Defined(PROMISE_ANY.into()),
+                                has_resource: true,
+                            }),
+                            Some(self.error_type()),
+                        )),
                         docs: "".into(), // TODO(docs)
                     }],
                     docs: Vec::new(),
                 }),
                 true,
             );
+
+            // Define fulfilled/rejected callback resource types, both of which
+            // allow guest code to return option<any | Promise<any>>. This also
+            // defines Promise<any> itself.
+            let any_or_promise_any =
+                self.option_type(self.promise_or_value_type(&Type::Any, Pos::Result)?);
+            self.define_callback(
+                fulfilled_label,
+                match fulfilled_type_wit {
+                    None => Vec::new(),
+                    Some(vt) => vec![("value".into(), vt)],
+                },
+                Some(any_or_promise_any.clone()),
+            )?;
+            self.define_callback(
+                REJECTED.into(),
+                vec![("reason".into(), self.js_value_type(Pos::Result)?)],
+                Some(any_or_promise_any),
+            )?;
         }
 
         Ok(match pos {
