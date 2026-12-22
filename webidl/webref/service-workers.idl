@@ -96,7 +96,6 @@ dictionary NavigationPreloadState {
 interface ServiceWorkerGlobalScope : WorkerGlobalScope {
   [SameObject] readonly attribute Clients clients;
   [SameObject] readonly attribute ServiceWorkerRegistration registration;
-  [SameObject] readonly attribute ServiceWorker serviceWorker;
 
   [NewObject] Promise<undefined> skipWaiting();
 
@@ -122,7 +121,6 @@ interface Client {
 interface WindowClient : Client {
   readonly attribute DocumentVisibilityState visibilityState;
   readonly attribute boolean focused;
-  [SameObject] readonly attribute FrozenArray<USVString> ancestorOrigins;
   [NewObject] Promise<WindowClient> focus();
   [NewObject] Promise<WindowClient?> navigate(USVString url);
 };
@@ -166,49 +164,12 @@ dictionary ExtendableEventInit : EventInit {
 };
 
 [Exposed=ServiceWorker]
-interface InstallEvent : ExtendableEvent {
-  constructor(DOMString type, optional ExtendableEventInit eventInitDict = {});
-  Promise<undefined> addRoutes((RouterRule or sequence<RouterRule>) rules);
-};
-
-dictionary RouterRule {
-  required RouterCondition condition;
-  required RouterSource source;
-};
-
-dictionary RouterCondition {
-  URLPatternCompatible urlPattern;
-  ByteString requestMethod;
-  RequestMode requestMode;
-  RequestDestination requestDestination;
-  RunningStatus runningStatus;
-
-  sequence<RouterCondition> _or;
-  RouterCondition not;
-};
-
-typedef (RouterSourceDict or RouterSourceEnum) RouterSource;
-
-dictionary RouterSourceDict {
-  DOMString cacheName;
-};
-
-enum RunningStatus { "running", "not-running" };
-enum RouterSourceEnum {
-  "cache",
-  "fetch-event",
-  "network",
-  "race-network-and-fetch-handler"
-};
-
-[Exposed=ServiceWorker]
 interface FetchEvent : ExtendableEvent {
   constructor(DOMString type, FetchEventInit eventInitDict);
   [SameObject] readonly attribute Request request;
   readonly attribute Promise<any> preloadResponse;
   readonly attribute DOMString clientId;
   readonly attribute DOMString resultingClientId;
-  readonly attribute DOMString replacesClientId;
   readonly attribute Promise<undefined> handled;
 
   undefined respondWith(Promise<Response> r);

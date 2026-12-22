@@ -25,7 +25,6 @@ interface PushManager {
 
 [Exposed=(Window,Worker), SecureContext]
 interface PushSubscriptionOptions {
-  readonly attribute boolean userVisibleOnly;
   [SameObject] readonly attribute ArrayBuffer? applicationServerKey;
 };
 
@@ -80,7 +79,6 @@ partial interface ServiceWorkerGlobalScope {
 interface PushEvent : ExtendableEvent {
   constructor(DOMString type, optional PushEventInit eventInitDict = {});
   readonly attribute PushMessageData? data;
-  readonly attribute Notification? notification;
 };
 
 dictionary PushEventInit : ExtendableEventInit {

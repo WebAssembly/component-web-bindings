@@ -48,7 +48,7 @@ typedef (HTMLScriptElement or SVGScriptElement) HTMLOrSVGScriptElement;
 
 [LegacyOverrideBuiltIns]
 partial interface Document {
-  static Document parseHTMLUnsafe((TrustedHTML or DOMString) html, optional (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+  static Document parseHTMLUnsafe((TrustedHTML or DOMString) html, optional ParseHTMLUnsafeOptions options = {});
   static Document parseHTML(DOMString html, optional SetHTMLOptions options = {});
 
   // resource metadata management
@@ -124,7 +124,6 @@ interface HTMLElement : Element {
   readonly attribute DOMString accessKeyLabel;
   [CEReactions] attribute boolean draggable;
   [CEReactions] attribute boolean spellcheck;
-  [CEReactions, ReflectSetter] attribute DOMString writingSuggestions;
   [CEReactions, ReflectSetter] attribute DOMString autocapitalize;
   [CEReactions] attribute boolean autocorrect;
 
@@ -449,7 +448,6 @@ interface HTMLImageElement : HTMLElement {
   [CEReactions] attribute DOMString? crossOrigin;
   [CEReactions, Reflect] attribute DOMString useMap;
   [CEReactions, Reflect] attribute boolean isMap;
-  [CEReactions, Reflect] attribute boolean controls;
   [CEReactions, ReflectSetter] attribute unsigned long width;
   [CEReactions, ReflectSetter] attribute unsigned long height;
   readonly attribute unsigned long naturalWidth;
@@ -533,7 +531,6 @@ interface HTMLVideoElement : HTMLMediaElement {
   readonly attribute unsigned long videoWidth;
   readonly attribute unsigned long videoHeight;
   [CEReactions, ReflectURL] attribute USVString poster;
-  [CEReactions, Reflect] attribute boolean playsInline;
 
 };
 
@@ -599,7 +596,6 @@ interface HTMLMediaElement : HTMLElement {
   attribute double currentTime;
   undefined fastSeek(double time);
   readonly attribute unrestricted double duration;
-  object getStartDate();
   readonly attribute boolean paused;
   attribute double defaultPlaybackRate;
   attribute double playbackRate;
@@ -617,11 +613,8 @@ interface HTMLMediaElement : HTMLElement {
   attribute double volume;
   attribute boolean muted;
   [CEReactions, Reflect="muted"] attribute boolean defaultMuted;
-  [CEReactions] attribute DOMString loading;
 
   // tracks
-  [SameObject] readonly attribute AudioTrackList audioTracks;
-  [SameObject] readonly attribute VideoTrackList videoTracks;
   [SameObject] readonly attribute TextTrackList textTracks;
   TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
 };
@@ -635,47 +628,6 @@ interface MediaError {
 
   readonly attribute unsigned short code;
   readonly attribute DOMString message;
-};
-
-[Exposed=Window]
-interface AudioTrackList : EventTarget {
-  readonly attribute unsigned long length;
-  getter AudioTrack (unsigned long index);
-  AudioTrack? getTrackById(DOMString id);
-
-  attribute EventHandler onchange;
-  attribute EventHandler onaddtrack;
-  attribute EventHandler onremovetrack;
-};
-
-[Exposed=Window]
-interface AudioTrack {
-  readonly attribute DOMString id;
-  readonly attribute DOMString kind;
-  readonly attribute DOMString label;
-  readonly attribute DOMString language;
-  attribute boolean enabled;
-};
-
-[Exposed=Window]
-interface VideoTrackList : EventTarget {
-  readonly attribute unsigned long length;
-  getter VideoTrack (unsigned long index);
-  VideoTrack? getTrackById(DOMString id);
-  readonly attribute long selectedIndex;
-
-  attribute EventHandler onchange;
-  attribute EventHandler onaddtrack;
-  attribute EventHandler onremovetrack;
-};
-
-[Exposed=Window]
-interface VideoTrack {
-  readonly attribute DOMString id;
-  readonly attribute DOMString kind;
-  readonly attribute DOMString label;
-  readonly attribute DOMString language;
-  attribute boolean selected;
 };
 
 [Exposed=Window]
@@ -743,11 +695,11 @@ interface TimeRanges {
 interface TrackEvent : Event {
   constructor(DOMString type, optional TrackEventInit eventInitDict = {});
 
-  readonly attribute (VideoTrack or AudioTrack or TextTrack)? track;
+  readonly attribute TextTrack? track;
 };
 
 dictionary TrackEventInit : EventInit {
-  (VideoTrack or AudioTrack or TextTrack)? track = null;
+  TextTrack? track = null;
 };
 
 [Exposed=Window]
@@ -901,7 +853,6 @@ interface HTMLInputElement : HTMLElement {
   [HTMLConstructor] constructor();
 
   [CEReactions, Reflect] attribute DOMString accept;
-  [CEReactions, Reflect] attribute boolean alpha;
   [CEReactions, Reflect] attribute DOMString alt;
   [CEReactions, ReflectSetter] attribute DOMString autocomplete;
   [CEReactions, Reflect="checked"] attribute boolean defaultChecked;
@@ -1178,11 +1129,6 @@ interface HTMLLegendElement : HTMLElement {
   // also has obsolete members
 };
 
-[Exposed=Window]
-interface HTMLSelectedContentElement : HTMLElement {
-  [HTMLConstructor] constructor();
-};
-
 enum SelectionMode {
   "select",
   "start",
@@ -1278,7 +1224,6 @@ interface HTMLTemplateElement : HTMLElement {
   [HTMLConstructor] constructor();
 
   readonly attribute DocumentFragment content;
-  [CEReactions, Reflect="for"] attribute DOMString htmlFor;
   [CEReactions] attribute DOMString shadowRootMode;
   [CEReactions, Reflect] attribute boolean shadowRootDelegatesFocus;
   [CEReactions, Reflect] attribute boolean shadowRootSerializable;
@@ -1341,8 +1286,6 @@ dictionary CanvasRenderingContext2DSettings {
   boolean willReadFrequently = false;
 };
 
-enum ImageSmoothingQuality { "low", "medium", "high" };
-
 [Exposed=Window]
 interface CanvasRenderingContext2D {
   // back-reference to the canvas
@@ -1402,7 +1345,6 @@ interface mixin CanvasCompositing {
 interface mixin CanvasImageSmoothing {
   // image smoothing
   attribute boolean imageSmoothingEnabled; // (default true)
-  attribute ImageSmoothingQuality imageSmoothingQuality; // (default low)
 
 };
 
@@ -1694,14 +1636,6 @@ enum PredefinedColorSpace { "srgb", "srgb-linear", "display-p3", "display-p3-lin
 //   setlike<DOMString>;
 // };
 
-[Exposed=(Window)]
-interface VisibilityStateEntry : PerformanceEntry {
-  readonly attribute DOMString name;                 // shadows inherited name
-  readonly attribute DOMString entryType;            // shadows inherited entryType
-  readonly attribute DOMHighResTimeStamp startTime;  // shadows inherited startTime
-  readonly attribute unsigned long duration;         // shadows inherited duration
-};
-
 [Exposed=Window]
 interface UserActivation {
   readonly attribute boolean hasBeenActive;
@@ -1819,18 +1753,6 @@ dictionary DragEventInit : MouseEventInit {
 interface mixin PopoverTargetAttributes {
   [CEReactions, Reflect="popovertarget"] attribute Element? popoverTargetElement;
   [CEReactions] attribute DOMString popoverTargetAction;
-};
-
-[Exposed=*]
-interface Origin {
-  constructor();
-
-  static Origin from(any value);
-
-  readonly attribute boolean opaque;
-
-  boolean isSameOrigin(Origin other);
-  boolean isSameSite(Origin other);
 };
 
 [Global=Window,
@@ -2172,23 +2094,6 @@ interface BeforeUnloadEvent : Event {
   attribute DOMString returnValue;
 };
 
-[Exposed=Window]
-interface NotRestoredReasonDetails {
-  readonly attribute DOMString reason;
-  [Default] object toJSON();
-};
-
-[Exposed=Window]
-interface NotRestoredReasons {
-  readonly attribute USVString? src;
-  readonly attribute DOMString? id;
-  readonly attribute DOMString? name;
-  readonly attribute USVString? url;
-  readonly attribute FrozenArray<NotRestoredReasonDetails>? reasons;
-  readonly attribute FrozenArray<NotRestoredReasons>? children;
-  [Default] object toJSON();
-};
-
 [Exposed=*]
 interface ErrorEvent : Event {
   constructor(DOMString type, optional ErrorEventInit eventInitDict = {});
@@ -2306,9 +2211,6 @@ interface mixin GlobalEventHandlers {
   attribute EventHandler onvolumechange;
   attribute EventHandler onwaiting;
   attribute EventHandler onwebkitanimationend;
-  attribute EventHandler onwebkitanimationiteration;
-  attribute EventHandler onwebkitanimationstart;
-  attribute EventHandler onwebkittransitionend;
   attribute EventHandler onwheel;
 };
 
@@ -2367,11 +2269,7 @@ WorkerGlobalScope includes WindowOrWorkerGlobalScope;
 
 partial interface Element {
   [CEReactions] undefined setHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined appendHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined prependHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined appendHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined prependHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+  [CEReactions] undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional SetHTMLUnsafeOptions options = {});
   DOMString getHTML(optional GetHTMLOptions options = {});
 
   [CEReactions] attribute (TrustedHTML or [LegacyNullToEmptyString] DOMString) innerHTML;
@@ -2381,23 +2279,10 @@ partial interface Element {
 
 partial interface ShadowRoot {
   [CEReactions] undefined setHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined appendHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined prependHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined appendHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined prependHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
+  [CEReactions] undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional SetHTMLUnsafeOptions options = {});
   DOMString getHTML(optional GetHTMLOptions options = {});
 
   [CEReactions] attribute (TrustedHTML or [LegacyNullToEmptyString] DOMString) innerHTML;
-};
-
-partial interface mixin NonDocumentTypeChildNode {
-  [CEReactions] undefined beforeHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined afterHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined replaceWithHTML(DOMString html, optional SetHTMLOptions options = {});
-  [CEReactions] undefined beforeHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined afterHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
-  [CEReactions] undefined replaceWithHTMLUnsafe((TrustedHTML or DOMString) html, optional (SetHTMLUnsafeOptions or TrustedHTMLParserOptions) options = {});
 };
 
 enum SanitizerPresets { "default" };
@@ -2454,8 +2339,6 @@ interface Sanitizer {
   boolean allowElement(SanitizerElementWithAttributes element);
   boolean removeElement(SanitizerElement element);
   boolean replaceElementWithChildren(SanitizerElement element);
-  boolean allowProcessingInstruction(SanitizerPI pi);
-  boolean removeProcessingInstruction(SanitizerPI pi);
   boolean allowAttribute(SanitizerAttribute attribute);
   boolean removeAttribute(SanitizerAttribute attribute);
   boolean setComments(boolean allow);
@@ -2547,7 +2430,6 @@ interface mixin NavigatorOnLine {
 
 interface mixin NavigatorContentUtils {
   [SecureContext] undefined registerProtocolHandler(DOMString scheme, USVString url);
-  [SecureContext] undefined unregisterProtocolHandler(DOMString scheme, USVString url);
 };
 
 interface mixin NavigatorCookies {
@@ -2615,8 +2497,6 @@ interface ImageData {
   readonly attribute unsigned long width;
   readonly attribute unsigned long height;
   readonly attribute ImageDataArray data;
-  readonly attribute ImageDataPixelFormat pixelFormat;
-  readonly attribute PredefinedColorSpace colorSpace;
 };
 
 [Exposed=(Window,Worker), Serializable, Transferable]
@@ -3040,8 +2920,6 @@ partial interface HTMLImageElement {
 partial interface HTMLInputElement {
   [CEReactions, Reflect] attribute DOMString align;
   [CEReactions, Reflect] attribute DOMString useMap;
-  [CEReactions, Reflect] attribute unsigned long hspace;
-  [CEReactions, Reflect] attribute unsigned long vspace;
 };
 
 partial interface HTMLLegendElement {

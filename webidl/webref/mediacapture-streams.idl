@@ -152,12 +152,6 @@ dictionary MediaStreamTrackEventInit : EventInit {
   required MediaStreamTrack track;
 };
 
-[Exposed=Window]
-interface OverconstrainedError : DOMException {
-  constructor(DOMString constraint, optional DOMString message = "");
-  readonly attribute DOMString constraint;
-};
-
 partial interface Navigator {
   [SameObject, SecureContext] readonly attribute MediaDevices mediaDevices;
 };
@@ -181,22 +175,6 @@ enum MediaDeviceKind {
   "audioinput",
   "audiooutput",
   "videoinput"
-};
-
-[Exposed=Window, SecureContext]
-interface InputDeviceInfo : MediaDeviceInfo {
-  MediaTrackCapabilities getCapabilities();
-};
-
-[Exposed=Window]
-interface DeviceChangeEvent : Event {
-  constructor(DOMString type, optional DeviceChangeEventInit eventInitDict = {});
-  [SameObject] readonly attribute FrozenArray<MediaDeviceInfo> devices;
-  [SameObject] readonly attribute FrozenArray<MediaDeviceInfo> userInsertedDevices;
-};
-
-dictionary DeviceChangeEventInit : EventInit {
-  sequence<MediaDeviceInfo> devices = [];
 };
 
 partial interface MediaDevices {

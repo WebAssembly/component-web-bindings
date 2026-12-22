@@ -10,20 +10,6 @@ partial interface CSSRule {
 [Exposed=Window]
 interface CSSFontFeatureValuesRule : CSSRule {
   attribute CSSOMString fontFamily;
-  readonly attribute CSSFontFeatureValuesMap annotation;
-  readonly attribute CSSFontFeatureValuesMap ornaments;
-  readonly attribute CSSFontFeatureValuesMap stylistic;
-  readonly attribute CSSFontFeatureValuesMap swash;
-  readonly attribute CSSFontFeatureValuesMap characterVariant;
-  readonly attribute CSSFontFeatureValuesMap styleset;
-  readonly attribute CSSFontFeatureValuesMap historicalForms;
-};
-
-[Exposed=Window]
-interface CSSFontFeatureValuesMap {
-  maplike<CSSOMString, sequence<unsigned long>>;
-  undefined set(CSSOMString featureValueName,
-    (unsigned long or sequence<unsigned long>) values);
 };
 
 [Exposed=Window]

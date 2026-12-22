@@ -16,8 +16,6 @@ interface CSSFontFaceDescriptors : CSSStyleDeclaration {
   attribute [LegacyNullToEmptyString] CSSOMString font-stretch;
   attribute [LegacyNullToEmptyString] CSSOMString fontWidth;
   attribute [LegacyNullToEmptyString] CSSOMString font-width;
-  attribute [LegacyNullToEmptyString] CSSOMString fontSize;
-  attribute [LegacyNullToEmptyString] CSSOMString font-size;
   attribute [LegacyNullToEmptyString] CSSOMString sizeAdjust;
   attribute [LegacyNullToEmptyString] CSSOMString size-adjust;
   attribute [LegacyNullToEmptyString] CSSOMString unicodeRange;
@@ -26,8 +24,6 @@ interface CSSFontFaceDescriptors : CSSStyleDeclaration {
   attribute [LegacyNullToEmptyString] CSSOMString font-feature-settings;
   attribute [LegacyNullToEmptyString] CSSOMString fontVariationSettings;
   attribute [LegacyNullToEmptyString] CSSOMString font-variation-settings;
-  attribute [LegacyNullToEmptyString] CSSOMString fontNamedInstance;
-  attribute [LegacyNullToEmptyString] CSSOMString font-named-instance;
   attribute [LegacyNullToEmptyString] CSSOMString fontDisplay;
   attribute [LegacyNullToEmptyString] CSSOMString font-display;
   attribute [LegacyNullToEmptyString] CSSOMString fontLanguageOverride;
@@ -38,14 +34,6 @@ interface CSSFontFaceDescriptors : CSSStyleDeclaration {
   attribute [LegacyNullToEmptyString] CSSOMString descent-override;
   attribute [LegacyNullToEmptyString] CSSOMString lineGapOverride;
   attribute [LegacyNullToEmptyString] CSSOMString line-gap-override;
-  attribute [LegacyNullToEmptyString] CSSOMString superscriptPositionOverride;
-  attribute [LegacyNullToEmptyString] CSSOMString superscript-position-override;
-  attribute [LegacyNullToEmptyString] CSSOMString subscriptPositionOverride;
-  attribute [LegacyNullToEmptyString] CSSOMString subscript-position-override;
-  attribute [LegacyNullToEmptyString] CSSOMString superscriptSizeOverride;
-  attribute [LegacyNullToEmptyString] CSSOMString superscript-size-override;
-  attribute [LegacyNullToEmptyString] CSSOMString subscriptSizeOverride;
-  attribute [LegacyNullToEmptyString] CSSOMString subscript-size-override;
 };
 
 [Exposed=Window]

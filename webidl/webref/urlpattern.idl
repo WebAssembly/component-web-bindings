@@ -60,4 +60,3 @@ dictionary URLPatternComponentResult {
   record<USVString, (USVString or undefined)> groups;
 };
 
-typedef (USVString or URLPatternInit or URLPattern) URLPatternCompatible;

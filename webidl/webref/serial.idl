@@ -15,8 +15,6 @@ partial interface WorkerNavigator {
 
 [Exposed=(DedicatedWorker, Window), SecureContext]
 interface Serial : EventTarget {
-  attribute EventHandler onconnect;
-  attribute EventHandler ondisconnect;
   Promise<sequence<SerialPort>> getPorts();
   [Exposed=Window] Promise<SerialPort> requestPort(optional SerialPortRequestOptions options = {});
 };

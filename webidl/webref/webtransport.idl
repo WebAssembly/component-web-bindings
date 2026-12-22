@@ -129,7 +129,7 @@ interface WebTransportSendStream : WritableStream {
   attribute WebTransportSendGroup? sendGroup;
   attribute long long sendOrder;
   Promise<WebTransportSendStreamStats> getStats();
-  WebTransportWriter getWriter();
+  WritableStreamDefaultWriter getWriter();
 };
 
 dictionary WebTransportSendStreamStats {
@@ -157,12 +157,6 @@ dictionary WebTransportReceiveStreamStats {
 interface WebTransportBidirectionalStream {
   readonly attribute WebTransportReceiveStream readable;
   readonly attribute WebTransportSendStream writable;
-};
-
-[Exposed=*, SecureContext]
-interface WebTransportWriter : WritableStreamDefaultWriter {
-  Promise<undefined> atomicWrite(optional any chunk);
-  undefined commit();
 };
 
 [Exposed=(Window,Worker), Serializable, SecureContext]

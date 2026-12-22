@@ -18,8 +18,6 @@ enum EndOfStreamError {
 interface MediaSource : EventTarget {
     constructor();
 
-    [SameObject, Exposed=DedicatedWorker]
-    readonly  attribute MediaSourceHandle handle;
     readonly  attribute SourceBufferList sourceBuffers;
     readonly  attribute SourceBufferList activeSourceBuffers;
     readonly  attribute ReadyState readyState;
@@ -29,8 +27,6 @@ interface MediaSource : EventTarget {
     attribute EventHandler onsourceended;
     attribute EventHandler onsourceclose;
 
-    static readonly attribute boolean canConstructInDedicatedWorker;
-
     SourceBuffer addSourceBuffer(DOMString type);
     undefined removeSourceBuffer(SourceBuffer sourceBuffer);
     undefined endOfStream(optional EndOfStreamError error);
@@ -38,9 +34,6 @@ interface MediaSource : EventTarget {
     undefined clearLiveSeekableRange();
     static boolean isTypeSupported(DOMString type);
 };
-
-[Transferable, Exposed=(Window,DedicatedWorker)]
-interface MediaSourceHandle {};
 
 enum AppendMode {
   "segments",
@@ -53,9 +46,6 @@ interface SourceBuffer : EventTarget {
   readonly  attribute boolean updating;
   readonly  attribute TimeRanges buffered;
   attribute double timestampOffset;
-  [Exposed=Window] readonly  attribute AudioTrackList audioTracks;
-  [Exposed=Window] readonly  attribute VideoTrackList videoTracks;
-  [Exposed=Window] readonly  attribute TextTrackList textTracks;
   attribute double appendWindowStart;
   attribute unrestricted double appendWindowEnd;
 
@@ -81,43 +71,3 @@ interface SourceBufferList : EventTarget {
   getter SourceBuffer (unsigned long index);
 };
 
-[Exposed=(Window,DedicatedWorker)]
-interface ManagedMediaSource : MediaSource {
-  constructor();
-  readonly attribute boolean streaming;
-  attribute EventHandler onstartstreaming;
-  attribute EventHandler onendstreaming;
-};
-
-[Exposed=(Window,DedicatedWorker)]
-interface BufferedChangeEvent : Event {
-  constructor(DOMString type, optional BufferedChangeEventInit eventInitDict = {});
-
-  [SameObject] readonly attribute TimeRanges addedRanges;
-  [SameObject] readonly attribute TimeRanges removedRanges;
-};
-
-dictionary BufferedChangeEventInit : EventInit {
-  TimeRanges addedRanges;
-  TimeRanges removedRanges;
-};
-
-[Exposed=(Window,DedicatedWorker)]
-interface ManagedSourceBuffer : SourceBuffer {
-  attribute EventHandler onbufferedchange;
-};
-
-[Exposed=Window]
-partial interface AudioTrack {
-  readonly attribute SourceBuffer? sourceBuffer;
-};
-
-[Exposed=Window]
-partial interface VideoTrack {
-  readonly attribute SourceBuffer? sourceBuffer;
-};
-
-[Exposed=Window]
-partial interface TextTrack {
-  readonly attribute SourceBuffer? sourceBuffer;
-};

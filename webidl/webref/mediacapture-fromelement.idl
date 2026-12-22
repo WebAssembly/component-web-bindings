@@ -11,7 +11,3 @@ partial interface HTMLCanvasElement {
     MediaStream captureStream (optional double frameRequestRate);
 };
 
-[Exposed=Window] interface CanvasCaptureMediaStreamTrack : MediaStreamTrack {
-    readonly        attribute HTMLCanvasElement canvas;
-    undefined requestFrame ();
-};

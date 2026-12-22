@@ -17,7 +17,6 @@ interface MediaRecorder : EventTarget {
   attribute EventHandler onerror;
   readonly attribute unsigned long videoBitsPerSecond;
   readonly attribute unsigned long audioBitsPerSecond;
-  readonly attribute BitrateMode audioBitrateMode;
 
   undefined start(optional unsigned long timeslice);
   undefined stop();
@@ -53,7 +52,6 @@ enum RecordingState {
 interface BlobEvent : Event {
   constructor(DOMString type, BlobEventInit eventInitDict);
   [SameObject] readonly attribute Blob data;
-  readonly attribute DOMHighResTimeStamp timecode;
 };
 
 dictionary BlobEventInit : EventInit {

@@ -145,7 +145,6 @@ partial interface Element {
 };
 
 partial interface HTMLElement {
-  readonly attribute Element? scrollParent;
   readonly attribute Element? offsetParent;
   readonly attribute long offsetTop;
   readonly attribute long offsetLeft;
@@ -171,31 +170,6 @@ partial interface MouseEvent {
   readonly attribute double offsetX;
   readonly attribute double offsetY;
 };
-
-enum CSSBoxType { "margin", "border", "padding", "content" };
-dictionary BoxQuadOptions {
-  CSSBoxType box = "border";
-  GeometryNode relativeTo;
-};
-
-dictionary ConvertCoordinateOptions {
-  CSSBoxType fromBox = "border";
-  CSSBoxType toBox = "border";
-};
-
-interface mixin GeometryUtils {
-  sequence<DOMQuad> getBoxQuads(optional BoxQuadOptions options = {});
-  DOMQuad convertQuadFromNode(DOMQuadInit quad, GeometryNode from, optional ConvertCoordinateOptions options = {});
-  DOMQuad convertRectFromNode(DOMRectReadOnly rect, GeometryNode from, optional ConvertCoordinateOptions options = {});
-  DOMPoint convertPointFromNode(DOMPointInit point, GeometryNode from, optional ConvertCoordinateOptions options = {});
-};
-
-Text includes GeometryUtils; // like Range
-Element includes GeometryUtils;
-CSSPseudoElement includes GeometryUtils;
-Document includes GeometryUtils;
-
-typedef (Text or Element or CSSPseudoElement or Document) GeometryNode;
 
 [Exposed=Window]
 interface VisualViewport : EventTarget {

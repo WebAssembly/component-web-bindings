@@ -15,7 +15,3 @@ interface CSSContainerRule : CSSConditionRule {
   readonly attribute FrozenArray<CSSContainerCondition> conditions;
 };
 
-[Exposed=Window]
-interface CSSSupportsConditionRule : CSSGroupingRule {
-  readonly attribute CSSOMString name;
-};

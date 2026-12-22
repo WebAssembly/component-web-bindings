@@ -178,8 +178,6 @@ interface RTCIceCandidate {
   readonly attribute DOMString? relatedAddress;
   readonly attribute unsigned short? relatedPort;
   readonly attribute DOMString? usernameFragment;
-  readonly attribute RTCIceServerTransportProtocol? relayProtocol;
-  readonly attribute USVString? url;
   RTCIceCandidateInit toJSON();
 };
 
@@ -223,7 +221,6 @@ enum RTCIceServerTransportProtocol {
 interface RTCPeerConnectionIceEvent : Event {
   constructor(DOMString type, optional RTCPeerConnectionIceEventInit eventInitDict = {});
   readonly attribute RTCIceCandidate? candidate;
-  readonly attribute USVString? url;
 };
 
 dictionary RTCPeerConnectionIceEventInit : EventInit {
@@ -419,22 +416,12 @@ dictionary RTCDtlsFingerprint {
 [Exposed=Window]
 interface RTCIceTransport : EventTarget {
   readonly attribute RTCIceRole role;
-  readonly attribute RTCIceComponent component;
   readonly attribute RTCIceTransportState state;
   readonly attribute RTCIceGathererState gatheringState;
-  sequence<RTCIceCandidate> getLocalCandidates();
-  sequence<RTCIceCandidate> getRemoteCandidates();
   RTCIceCandidatePair? getSelectedCandidatePair();
-  RTCIceParameters? getLocalParameters();
-  RTCIceParameters? getRemoteParameters();
   attribute EventHandler onstatechange;
   attribute EventHandler ongatheringstatechange;
   attribute EventHandler onselectedcandidatepairchange;
-};
-
-dictionary RTCIceParameters {
-  DOMString usernameFragment;
-  DOMString password;
 };
 
 [Exposed=Window]

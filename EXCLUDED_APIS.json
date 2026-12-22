@@ -1,0 +1,1489 @@
+[
+  {
+    "name": "Accelerated Shape Detection in Images",
+    "url": "https://wicg.github.io/shape-detection-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Accelerated Text Detection in Images",
+    "url": "https://wicg.github.io/shape-detection-api/text.html",
+    "has_bcd": true
+  },
+  {
+    "name": "Accelerometer",
+    "url": "https://w3c.github.io/accelerometer/",
+    "has_bcd": true
+  },
+  {
+    "name": "Ambient Light Sensor",
+    "url": "https://w3c.github.io/ambient-light/",
+    "has_bcd": true
+  },
+  {
+    "name": "Animation Triggers",
+    "url": "https://drafts.csswg.org/animation-triggers-1/",
+    "has_bcd": true
+  },
+  {
+    "name": "Attribution Level 1",
+    "url": "https://w3c.github.io/attribution/",
+    "has_bcd": false
+  },
+  {
+    "name": "Audio Session",
+    "url": "https://w3c.github.io/audio-session/",
+    "has_bcd": true
+  },
+  {
+    "name": "Autofill Event",
+    "url": "https://wicg.github.io/autofill-event/",
+    "has_bcd": true
+  },
+  {
+    "name": "Background Fetch",
+    "url": "https://wicg.github.io/background-fetch/",
+    "has_bcd": true
+  },
+  {
+    "name": "Badging API",
+    "url": "https://w3c.github.io/badging/",
+    "has_bcd": true
+  },
+  {
+    "name": "Battery Status API",
+    "url": "https://w3c.github.io/battery/",
+    "has_bcd": true
+  },
+  {
+    "name": "Capture Handle - Bootstrapping Collaboration when Screensharing",
+    "url": "https://w3c.github.io/mediacapture-handle/identity/",
+    "has_bcd": true
+  },
+  {
+    "name": "Captured Mouse Events",
+    "url": "https://screen-share.github.io/captured-mouse-events/",
+    "has_bcd": false
+  },
+  {
+    "name": "Captured Surface Control",
+    "url": "https://w3c.github.io/mediacapture-surface-control/",
+    "has_bcd": true
+  },
+  {
+    "name": "Clipboard API and events",
+    "url": "https://w3c.github.io/clipboard-apis/",
+    "has_bcd": true,
+    "missing_apis": [
+      "ClipboardChangeEvent"
+    ]
+  },
+  {
+    "name": "Compatibility Standard",
+    "url": "https://compat.spec.whatwg.org/",
+    "has_bcd": true
+  },
+  {
+    "name": "Compute Pressure Level 1",
+    "url": "https://w3c.github.io/compute-pressure/",
+    "has_bcd": true
+  },
+  {
+    "name": "Connection Allowlists",
+    "url": "https://wicg.github.io/connection-allowlists/",
+    "has_bcd": true
+  },
+  {
+    "name": "Contact Picker API",
+    "url": "https://w3c.github.io/contact-picker/",
+    "has_bcd": true
+  },
+  {
+    "name": "Container Timing API",
+    "url": "https://w3c.github.io/container-timing/",
+    "has_bcd": true
+  },
+  {
+    "name": "Content Index",
+    "url": "https://wicg.github.io/content-index/spec/",
+    "has_bcd": true
+  },
+  {
+    "name": "Content Security Policy: Embedded Enforcement",
+    "url": "https://w3c.github.io/webappsec-cspee/",
+    "has_bcd": true
+  },
+  {
+    "name": "CPU Performance API",
+    "url": "https://wicg.github.io/cpu-performance/",
+    "has_bcd": true
+  },
+  {
+    "name": "Crash Reporting",
+    "url": "https://wicg.github.io/crash-reporting/",
+    "has_bcd": true
+  },
+  {
+    "name": "Credential Management Level 1",
+    "url": "https://w3c.github.io/webappsec-credential-management/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Credential.isConditionalMediationAvailable",
+      "FederatedCredential",
+      "PasswordCredential"
+    ]
+  },
+  {
+    "name": "Cross-Origin Storage",
+    "url": "https://wicg.github.io/cross-origin-storage/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Animation Worklet API",
+    "url": "https://drafts.css-houdini.org/css-animationworklet-1/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Box Sizing Module Level 4",
+    "url": "https://drafts.csswg.org/css-sizing-4/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Color Module Level 5",
+    "url": "https://drafts.csswg.org/css-color-5/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Conditional Rules Module Level 3",
+    "url": "https://drafts.csswg.org/css-conditional-3/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSMediaRule.matches",
+      "CSSSupportsRule.matches"
+    ]
+  },
+  {
+    "name": "CSS Conditional Rules Module Level 5",
+    "url": "https://drafts.csswg.org/css-conditional-5/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSSupportsConditionRule"
+    ]
+  },
+  {
+    "name": "CSS Custom Functions and Mixins Module Level 1",
+    "url": "https://drafts.csswg.org/css-mixins-1/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Font Loading Module Level 3",
+    "url": "https://drafts.csswg.org/css-font-loading-3/",
+    "has_bcd": true,
+    "missing_apis": [
+      "FontFace.features",
+      "FontFace.palettes",
+      "FontFace.variations",
+      "FontFaceFeatures",
+      "FontFacePalette",
+      "FontFacePalettes",
+      "FontFaceVariationAxis",
+      "FontFaceVariations"
+    ]
+  },
+  {
+    "name": "CSS Fonts Module Level 4",
+    "url": "https://drafts.csswg.org/css-fonts-4/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSFontFeatureValuesMap",
+      "CSSFontFeatureValuesRule.annotation",
+      "CSSFontFeatureValuesRule.characterVariant",
+      "CSSFontFeatureValuesRule.historicalForms",
+      "CSSFontFeatureValuesRule.ornaments",
+      "CSSFontFeatureValuesRule.styleset",
+      "CSSFontFeatureValuesRule.stylistic",
+      "CSSFontFeatureValuesRule.swash"
+    ]
+  },
+  {
+    "name": "CSS Fonts Module Level 5",
+    "url": "https://drafts.csswg.org/css-fonts-5/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSFontFaceDescriptors.fontNamedInstance",
+      "CSSFontFaceDescriptors.fontSize",
+      "CSSFontFaceDescriptors.subscriptPositionOverride",
+      "CSSFontFaceDescriptors.subscriptSizeOverride",
+      "CSSFontFaceDescriptors.superscriptPositionOverride",
+      "CSSFontFaceDescriptors.superscriptSizeOverride"
+    ]
+  },
+  {
+    "name": "CSS Images Module Level 4",
+    "url": "https://drafts.csswg.org/css-images-4/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Layout API Level 1",
+    "url": "https://drafts.css-houdini.org/css-layout-api-1/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Object Model (CSSOM) Module Level 1",
+    "url": "https://drafts.csswg.org/cssom-1/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSMarginRule",
+      "CSSPageDescriptors.bleed",
+      "CSSPageDescriptors.marks"
+    ]
+  },
+  {
+    "name": "CSS Painting API Level 1",
+    "url": "https://drafts.css-houdini.org/css-paint-api-1/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Parser API",
+    "url": "https://wicg.github.io/css-parser-api/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Pseudo-Elements Module Level 4",
+    "url": "https://drafts.csswg.org/css-pseudo-4/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Regions Module Level 1",
+    "url": "https://drafts.csswg.org/css-regions-1/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Scroll Snap Module Level 2",
+    "url": "https://drafts.csswg.org/css-scroll-snap-2/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSS Spatial Navigation Module Level 1",
+    "url": "https://drafts.csswg.org/css-spatial-nav-1/",
+    "has_bcd": false
+  },
+  {
+    "name": "CSS Typed OM Level 1",
+    "url": "https://drafts.css-houdini.org/css-typed-om-1/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CSSColor",
+      "CSSColorValue",
+      "CSSHSL",
+      "CSSHWB",
+      "CSSLab",
+      "CSSLCH",
+      "CSSOKLab",
+      "CSSOKLCH",
+      "CSSRGB"
+    ]
+  },
+  {
+    "name": "CSS View Transitions Module Level 2",
+    "url": "https://drafts.csswg.org/css-view-transitions-2/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Element.activeViewTransition",
+      "Element.startViewTransition",
+      "ViewTransition.transitionRoot",
+      "ViewTransition.waitUntil"
+    ]
+  },
+  {
+    "name": "CSS Viewport Module Level 1",
+    "url": "https://drafts.csswg.org/css-viewport/",
+    "has_bcd": true
+  },
+  {
+    "name": "CSSOM View Module Level 1",
+    "url": "https://drafts.csswg.org/cssom-view-1/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Document.convertPointFromNode",
+      "Document.convertQuadFromNode",
+      "Document.convertRectFromNode",
+      "Document.getBoxQuads",
+      "Element.convertPointFromNode",
+      "Element.convertQuadFromNode",
+      "Element.convertRectFromNode",
+      "Element.getBoxQuads",
+      "HTMLElement.scrollParent",
+      "Text.convertPointFromNode",
+      "Text.convertQuadFromNode",
+      "Text.convertRectFromNode",
+      "Text.getBoxQuads"
+    ]
+  },
+  {
+    "name": "DataCue API",
+    "url": "https://wicg.github.io/datacue/",
+    "has_bcd": true
+  },
+  {
+    "name": "Device Attributes API",
+    "url": "https://wicg.github.io/WebApiDevice/device_attributes/",
+    "has_bcd": false
+  },
+  {
+    "name": "Device Orientation and Motion",
+    "url": "https://w3c.github.io/deviceorientation/",
+    "has_bcd": true,
+    "missing_apis": [
+      "DeviceMotionEvent.requestPermission",
+      "DeviceOrientationEvent.requestPermission"
+    ]
+  },
+  {
+    "name": "Device Posture API",
+    "url": "https://w3c.github.io/device-posture/",
+    "has_bcd": true
+  },
+  {
+    "name": "Digital Credentials",
+    "url": "https://w3c-fedid.github.io/digital-credentials/",
+    "has_bcd": true
+  },
+  {
+    "name": "Digital Goods API",
+    "url": "https://wicg.github.io/digital-goods/",
+    "has_bcd": true
+  },
+  {
+    "name": "DOM Standard",
+    "url": "https://dom.spec.whatwg.org/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Document.customElementRegistry",
+      "Element.customElementRegistry",
+      "ProcessingInstruction.constructor",
+      "ProcessingInstruction.getAttribute",
+      "ProcessingInstruction.getAttributeNames",
+      "ProcessingInstruction.hasAttribute",
+      "ProcessingInstruction.hasAttributes",
+      "ProcessingInstruction.removeAttribute",
+      "ProcessingInstruction.setAttribute",
+      "ProcessingInstruction.toggleAttribute",
+      "ShadowRoot.customElementRegistry",
+      "ShadowRoot.onslotchange"
+    ]
+  },
+  {
+    "name": "Early detection of input events",
+    "url": "https://wicg.github.io/is-input-pending/",
+    "has_bcd": true
+  },
+  {
+    "name": "EditContext API",
+    "url": "https://w3c.github.io/edit-context/",
+    "has_bcd": true
+  },
+  {
+    "name": "Element Capture",
+    "url": "https://screen-share.github.io/element-capture/",
+    "has_bcd": true
+  },
+  {
+    "name": "Element Timing API",
+    "url": "https://w3c.github.io/element-timing/",
+    "has_bcd": true
+  },
+  {
+    "name": "Event Timing API",
+    "url": "https://w3c.github.io/event-timing/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PerformanceEventTiming.targetSelector"
+    ]
+  },
+  {
+    "name": "Extending Storage Access API (SAA) to non-cookie storage",
+    "url": "https://privacycg.github.io/saa-non-cookie-storage/",
+    "has_bcd": true
+  },
+  {
+    "name": "EyeDropper API",
+    "url": "https://wicg.github.io/eyedropper-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Federated Credential Management API",
+    "url": "https://w3c-fedid.github.io/FedCM/",
+    "has_bcd": true
+  },
+  {
+    "name": "Fenced Frame",
+    "url": "https://wicg.github.io/fenced-frame/",
+    "has_bcd": true
+  },
+  {
+    "name": "Fetch Standard",
+    "url": "https://fetch.spec.whatwg.org/",
+    "has_bcd": true,
+    "missing_apis": [
+      "FetchLaterResult",
+      "Request.isHistoryNavigation",
+      "Request.isReloadNavigation",
+      "Request.textStream",
+      "Response.textStream",
+      "Window.fetchLater"
+    ]
+  },
+  {
+    "name": "File API",
+    "url": "https://w3c.github.io/FileAPI/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Blob.textStream"
+    ]
+  },
+  {
+    "name": "File System Access",
+    "url": "https://wicg.github.io/file-system-access/",
+    "has_bcd": true
+  },
+  {
+    "name": "Filter Effects Module Level 1",
+    "url": "https://drafts.csswg.org/filter-effects-1/",
+    "has_bcd": true,
+    "missing_apis": [
+      "SVGFEGaussianBlurElement.edgeMode"
+    ]
+  },
+  {
+    "name": "Font Metrics API Level 1",
+    "url": "https://drafts.css-houdini.org/font-metrics-api-1/",
+    "has_bcd": false
+  },
+  {
+    "name": "Gamepad",
+    "url": "https://w3c.github.io/gamepad/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Gamepad.touches",
+      "Gamepad.vibrationActuator",
+      "GamepadHapticActuator.effects",
+      "GamepadHapticActuator.playEffect",
+      "GamepadHapticActuator.reset"
+    ]
+  },
+  {
+    "name": "Generic Sensor API",
+    "url": "https://w3c.github.io/sensors/",
+    "has_bcd": true
+  },
+  {
+    "name": "Get Installed Related Apps API",
+    "url": "https://wicg.github.io/get-installed-related-apps/spec/",
+    "has_bcd": true
+  },
+  {
+    "name": "Gyroscope",
+    "url": "https://w3c.github.io/gyroscope/",
+    "has_bcd": true
+  },
+  {
+    "name": "Handwriting Recognition API",
+    "url": "https://wicg.github.io/handwriting-recognition/",
+    "has_bcd": true
+  },
+  {
+    "name": "HTML Media Capture",
+    "url": "https://w3c.github.io/html-media-capture/",
+    "has_bcd": true
+  },
+  {
+    "name": "HTML Standard",
+    "url": "https://html.spec.whatwg.org/multipage/",
+    "has_bcd": true,
+    "missing_apis": [
+      "AudioTrack",
+      "AudioTrackList",
+      "CanvasRenderingContext2D.imageSmoothingQuality",
+      "CharacterData.afterHTML",
+      "CharacterData.afterHTMLUnsafe",
+      "CharacterData.beforeHTML",
+      "CharacterData.beforeHTMLUnsafe",
+      "CharacterData.replaceWithHTML",
+      "CharacterData.replaceWithHTMLUnsafe",
+      "CustomElementRegistry",
+      "CustomStateSet",
+      "Element.afterHTML",
+      "Element.afterHTMLUnsafe",
+      "Element.appendHTML",
+      "Element.appendHTMLUnsafe",
+      "Element.beforeHTML",
+      "Element.beforeHTMLUnsafe",
+      "Element.prependHTML",
+      "Element.prependHTMLUnsafe",
+      "Element.replaceWithHTML",
+      "Element.replaceWithHTMLUnsafe",
+      "ElementInternals",
+      "GlobalEventHandlers.onwebkitanimationiteration",
+      "GlobalEventHandlers.onwebkitanimationstart",
+      "GlobalEventHandlers.onwebkittransitionend",
+      "HTMLElement.attachInternals",
+      "HTMLElement.writingSuggestions",
+      "HTMLImageElement.controls",
+      "HTMLInputElement.alpha",
+      "HTMLInputElement.hspace",
+      "HTMLInputElement.vspace",
+      "HTMLMediaElement.audioTracks",
+      "HTMLMediaElement.getStartDate",
+      "HTMLMediaElement.loading",
+      "HTMLMediaElement.videoTracks",
+      "HTMLSelectedContentElement",
+      "HTMLTemplateElement.htmlFor",
+      "HTMLTemplateElement.shadowRootCustomElementRegistry",
+      "HTMLVideoElement.playsInline",
+      "ImageData.colorSpace",
+      "ImageData.pixelFormat",
+      "Navigator.unregisterProtocolHandler",
+      "NotRestoredReasonDetails",
+      "NotRestoredReasons",
+      "OffscreenCanvasRenderingContext2D.imageSmoothingQuality",
+      "Origin",
+      "Sanitizer.allowProcessingInstruction",
+      "Sanitizer.removeProcessingInstruction",
+      "ShadowRoot.appendHTML",
+      "ShadowRoot.appendHTMLUnsafe",
+      "ShadowRoot.prependHTML",
+      "ShadowRoot.prependHTMLUnsafe",
+      "VideoTrack",
+      "VideoTrackList",
+      "VisibilityStateEntry",
+      "Window.customElements",
+      "Window.window"
+    ]
+  },
+  {
+    "name": "IceTransport Extensions for WebRTC",
+    "url": "https://w3c.github.io/webrtc-ice/",
+    "has_bcd": false
+  },
+  {
+    "name": "Identity for WebRTC 1.0",
+    "url": "https://w3c.github.io/webrtc-identity/",
+    "has_bcd": true,
+    "missing_apis": [
+      "MediaStreamTrack.isolated",
+      "MediaStreamTrack.onisolationchange",
+      "RTCError.httpRequestStatusCode",
+      "RTCIdentityAssertion.constructor",
+      "RTCIdentityProviderGlobalScope",
+      "RTCIdentityProviderRegistrar",
+      "RTCPeerConnection.idpErrorInfo"
+    ]
+  },
+  {
+    "name": "Idle Detection API",
+    "url": "https://wicg.github.io/idle-detection/",
+    "has_bcd": true
+  },
+  {
+    "name": "Iframe credentialless",
+    "url": "https://wicg.github.io/anonymous-iframe/",
+    "has_bcd": true
+  },
+  {
+    "name": "Indexed Database API 3.0",
+    "url": "https://w3c.github.io/IndexedDB/",
+    "has_bcd": true,
+    "missing_apis": [
+      "IDBDatabase.onerror"
+    ]
+  },
+  {
+    "name": "Ink API",
+    "url": "https://wicg.github.io/ink-enhancement/",
+    "has_bcd": true
+  },
+  {
+    "name": "Input Device Capabilities",
+    "url": "https://wicg.github.io/input-device-capabilities/",
+    "has_bcd": true
+  },
+  {
+    "name": "Intersection Observer",
+    "url": "https://w3c.github.io/IntersectionObserver/",
+    "has_bcd": true,
+    "missing_apis": [
+      "IntersectionObserver.delay",
+      "IntersectionObserver.trackVisibility",
+      "IntersectionObserverEntry.constructor",
+      "IntersectionObserverEntry.isVisible"
+    ]
+  },
+  {
+    "name": "JS Self-Profiling API",
+    "url": "https://wicg.github.io/js-self-profiling/",
+    "has_bcd": true
+  },
+  {
+    "name": "Keyboard Lock",
+    "url": "https://wicg.github.io/keyboard-lock/",
+    "has_bcd": true
+  },
+  {
+    "name": "Keyboard Map",
+    "url": "https://wicg.github.io/keyboard-map/",
+    "has_bcd": true
+  },
+  {
+    "name": "Layout Instability API",
+    "url": "https://wicg.github.io/layout-instability/",
+    "has_bcd": true
+  },
+  {
+    "name": "Local Font Access API",
+    "url": "https://wicg.github.io/local-font-access/",
+    "has_bcd": true
+  },
+  {
+    "name": "Local Network Access",
+    "url": "https://wicg.github.io/local-network-access/",
+    "has_bcd": true
+  },
+  {
+    "name": "Long Animation Frames API",
+    "url": "https://w3c.github.io/long-animation-frames/",
+    "has_bcd": true
+  },
+  {
+    "name": "Magnetometer",
+    "url": "https://w3c.github.io/magnetometer/",
+    "has_bcd": true
+  },
+  {
+    "name": "Managed Configuration API",
+    "url": "https://wicg.github.io/WebApiDevice/managed_config/",
+    "has_bcd": true
+  },
+  {
+    "name": "Manifest Incubations",
+    "url": "https://wicg.github.io/manifest-incubations/",
+    "has_bcd": true
+  },
+  {
+    "name": "MathML Core",
+    "url": "https://w3c.github.io/mathml-core/",
+    "has_bcd": true,
+    "missing_apis": [
+      "MathMLAnchorElement"
+    ]
+  },
+  {
+    "name": "Measure Memory API",
+    "url": "https://wicg.github.io/performance-measure-memory/",
+    "has_bcd": true
+  },
+  {
+    "name": "Media Capture and Streams",
+    "url": "https://w3c.github.io/mediacapture-main/",
+    "has_bcd": true,
+    "missing_apis": [
+      "DeviceChangeEvent",
+      "InputDeviceInfo",
+      "OverconstrainedError"
+    ]
+  },
+  {
+    "name": "Media Capture and Streams Extensions",
+    "url": "https://w3c.github.io/mediacapture-extensions/",
+    "has_bcd": true
+  },
+  {
+    "name": "Media Capture from DOM Elements",
+    "url": "https://w3c.github.io/mediacapture-fromelement/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CanvasCaptureMediaStreamTrack"
+    ]
+  },
+  {
+    "name": "Media Playback Quality",
+    "url": "https://w3c.github.io/media-playback-quality/",
+    "has_bcd": true,
+    "missing_apis": [
+      "VideoPlaybackQuality.corruptedVideoFrames"
+    ]
+  },
+  {
+    "name": "Media Queries Level 5",
+    "url": "https://drafts.csswg.org/mediaqueries-5/",
+    "has_bcd": true
+  },
+  {
+    "name": "Media Session",
+    "url": "https://w3c.github.io/mediasession/",
+    "has_bcd": true,
+    "missing_apis": [
+      "ChapterInformation",
+      "MediaMetadata.chapterInfo",
+      "MediaSession.setCameraActive",
+      "MediaSession.setMicrophoneActive",
+      "MediaSession.setScreenshareActive"
+    ]
+  },
+  {
+    "name": "Media Source Extensions™",
+    "url": "https://w3c.github.io/media-source/",
+    "has_bcd": true,
+    "missing_apis": [
+      "AudioTrack.sourceBuffer",
+      "BufferedChangeEvent",
+      "ManagedMediaSource",
+      "ManagedSourceBuffer",
+      "MediaSource.canConstructInDedicatedWorker",
+      "MediaSource.handle",
+      "MediaSourceHandle",
+      "SourceBuffer.audioTracks",
+      "SourceBuffer.textTracks",
+      "SourceBuffer.videoTracks",
+      "TextTrack.sourceBuffer",
+      "VideoTrack.sourceBuffer"
+    ]
+  },
+  {
+    "name": "MediaStream Image Capture",
+    "url": "https://w3c.github.io/mediacapture-image/",
+    "has_bcd": true
+  },
+  {
+    "name": "MediaStream Recording",
+    "url": "https://w3c.github.io/mediacapture-record/",
+    "has_bcd": true,
+    "missing_apis": [
+      "BlobEvent.timecode",
+      "MediaRecorder.audioBitrateMode"
+    ]
+  },
+  {
+    "name": "MediaStreamTrack Content Hints",
+    "url": "https://w3c.github.io/mst-content-hint/",
+    "has_bcd": true
+  },
+  {
+    "name": "MediaStreamTrack Insertable Media Processing using Streams",
+    "url": "https://w3c.github.io/mediacapture-transform/",
+    "has_bcd": true
+  },
+  {
+    "name": "Modern Algorithms in the Web Cryptography API",
+    "url": "https://wicg.github.io/webcrypto-modern-algos/",
+    "has_bcd": true
+  },
+  {
+    "name": "Navigation Timing Level 2",
+    "url": "https://w3c.github.io/navigation-timing/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PerformanceNavigationTiming.confidence",
+      "PerformanceNavigationTiming.criticalCHRestart",
+      "PerformanceNavigationTiming.notRestoredReasons",
+      "PerformanceTimingConfidence"
+    ]
+  },
+  {
+    "name": "Network Information API",
+    "url": "https://wicg.github.io/netinfo/",
+    "has_bcd": true
+  },
+  {
+    "name": "Notifications API Standard",
+    "url": "https://notifications.spec.whatwg.org/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Notification.badge",
+      "Notification.image",
+      "Notification.renotify",
+      "Notification.timestamp"
+    ]
+  },
+  {
+    "name": "Observable",
+    "url": "https://wicg.github.io/observable/",
+    "has_bcd": true
+  },
+  {
+    "name": "Orientation Sensor",
+    "url": "https://w3c.github.io/orientation-sensor/",
+    "has_bcd": true
+  },
+  {
+    "name": "Page Lifecycle",
+    "url": "https://wicg.github.io/page-lifecycle/",
+    "has_bcd": true
+  },
+  {
+    "name": "Payment Request API",
+    "url": "https://w3c.github.io/payment-request/",
+    "has_bcd": true
+  },
+  {
+    "name": "Performance Timeline",
+    "url": "https://w3c.github.io/performance-timeline/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PerformanceEntry.id",
+      "PerformanceEntry.navigationId"
+    ]
+  },
+  {
+    "name": "Permissions Policy",
+    "url": "https://w3c.github.io/webappsec-permissions-policy/",
+    "has_bcd": true
+  },
+  {
+    "name": "Pointer Events",
+    "url": "https://w3c.github.io/pointerevents/",
+    "has_bcd": true,
+    "missing_apis": [
+      "WheelEvent.momentum"
+    ]
+  },
+  {
+    "name": "Pointer-driven Animations Module Level 1",
+    "url": "https://drafts.csswg.org/pointer-animations-1/",
+    "has_bcd": false
+  },
+  {
+    "name": "Portals",
+    "url": "https://wicg.github.io/portals/",
+    "has_bcd": false
+  },
+  {
+    "name": "Prerendering Revamped",
+    "url": "https://wicg.github.io/nav-speculation/prerendering.html",
+    "has_bcd": true
+  },
+  {
+    "name": "Presentation API",
+    "url": "https://w3c.github.io/presentation-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Private Click Measurement",
+    "url": "https://privacycg.github.io/private-click-measurement/",
+    "has_bcd": true
+  },
+  {
+    "name": "Private State Token API",
+    "url": "https://wicg.github.io/trust-token-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Prompt API",
+    "url": "https://webmachinelearning.github.io/prompt-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Proofreader API",
+    "url": "https://webmachinelearning.github.io/proofreader-api/",
+    "has_bcd": false
+  },
+  {
+    "name": "Proximity Sensor",
+    "url": "https://w3c.github.io/proximity/",
+    "has_bcd": false
+  },
+  {
+    "name": "Push API",
+    "url": "https://w3c.github.io/push-api/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PushEvent.notification",
+      "PushSubscriptionOptions.userVisibleOnly"
+    ]
+  },
+  {
+    "name": "Region Capture",
+    "url": "https://w3c.github.io/mediacapture-region/",
+    "has_bcd": true
+  },
+  {
+    "name": "Relinquishing Permissions",
+    "url": "https://wicg.github.io/permissions-revoke/",
+    "has_bcd": true
+  },
+  {
+    "name": "Remote Playback API",
+    "url": "https://w3c.github.io/remote-playback/",
+    "has_bcd": true
+  },
+  {
+    "name": "Requesting Permissions",
+    "url": "https://wicg.github.io/permissions-request/",
+    "has_bcd": true
+  },
+  {
+    "name": "Resource Timing",
+    "url": "https://w3c.github.io/resource-timing/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PerformanceResourceTiming.contentEncoding",
+      "PerformanceResourceTiming.workerCacheLookupStart",
+      "PerformanceResourceTiming.workerFinalRouterSource",
+      "PerformanceResourceTiming.workerMatchedRouterSource",
+      "PerformanceResourceTiming.workerRouterEvaluationStart"
+    ]
+  },
+  {
+    "name": "Save Data API",
+    "url": "https://wicg.github.io/savedata/",
+    "has_bcd": true
+  },
+  {
+    "name": "Scalable Vector Graphics (SVG) 2",
+    "url": "https://w3c.github.io/svgwg/svg2-draft/",
+    "has_bcd": true,
+    "missing_apis": [
+      "ShadowAnimation",
+      "SVGMarkerElement.orient",
+      "SVGSVGElement.checkEnclosure",
+      "SVGSVGElement.checkIntersection",
+      "SVGSVGElement.getEnclosureList",
+      "SVGSVGElement.getIntersectionList"
+    ]
+  },
+  {
+    "name": "Screen Capture",
+    "url": "https://w3c.github.io/mediacapture-screen-share/",
+    "has_bcd": true,
+    "missing_apis": [
+      "CaptureController"
+    ]
+  },
+  {
+    "name": "Secure Payment Confirmation",
+    "url": "https://w3c.github.io/secure-payment-confirmation/",
+    "has_bcd": true
+  },
+  {
+    "name": "Service Workers Nightly",
+    "url": "https://w3c.github.io/ServiceWorker/",
+    "has_bcd": true,
+    "missing_apis": [
+      "FetchEvent.replacesClientId",
+      "InstallEvent",
+      "ServiceWorkerGlobalScope.serviceWorker",
+      "WindowClient.ancestorOrigins"
+    ]
+  },
+  {
+    "name": "Soft Navigations and Interaction Contentful Paint",
+    "url": "https://wicg.github.io/soft-navigations/",
+    "has_bcd": true
+  },
+  {
+    "name": "Storage Buckets API",
+    "url": "https://wicg.github.io/storage-buckets/",
+    "has_bcd": true
+  },
+  {
+    "name": "Test Utils Standard",
+    "url": "https://testutils.spec.whatwg.org/",
+    "has_bcd": false
+  },
+  {
+    "name": "The <model> element",
+    "url": "https://immersive-web.github.io/model-element/",
+    "has_bcd": true
+  },
+  {
+    "name": "The Capture-Handle Actions Mechanism",
+    "url": "https://w3c.github.io/mediacapture-handle/actions/",
+    "has_bcd": false
+  },
+  {
+    "name": "The HTML Geolocation Element",
+    "url": "https://wicg.github.io/PEPC/geolocation-element.html",
+    "has_bcd": true
+  },
+  {
+    "name": "Touch Events - Level 2",
+    "url": "https://w3c.github.io/touch-events/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Touch.altitudeAngle",
+      "Touch.azimuthAngle",
+      "Touch.touchType",
+      "TouchEvent.constructor",
+      "TouchEvent.getModifierState"
+    ]
+  },
+  {
+    "name": "Translator and Language Detector APIs",
+    "url": "https://webmachinelearning.github.io/translation-api/",
+    "has_bcd": true
+  },
+  {
+    "name": "Trusted Types",
+    "url": "https://w3c.github.io/trusted-types/dist/spec/",
+    "has_bcd": true,
+    "missing_apis": [
+      "TrustedHTMLParserOptions",
+      "TrustedTypePolicy.createParserOptions"
+    ]
+  },
+  {
+    "name": "User-Agent Client Hints",
+    "url": "https://wicg.github.io/ua-client-hints/",
+    "has_bcd": true
+  },
+  {
+    "name": "Vibration API",
+    "url": "https://w3c.github.io/vibration/",
+    "has_bcd": true
+  },
+  {
+    "name": "Viewport Capture",
+    "url": "https://w3c.github.io/mediacapture-viewport/",
+    "has_bcd": false
+  },
+  {
+    "name": "VirtualKeyboard API",
+    "url": "https://w3c.github.io/virtual-keyboard/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Animations Module Level 2",
+    "url": "https://drafts.csswg.org/web-animations-2/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Animation.trigger",
+      "AnimationEffect.after",
+      "AnimationEffect.before",
+      "AnimationEffect.nextSibling",
+      "AnimationEffect.parent",
+      "AnimationEffect.previousSibling",
+      "AnimationEffect.remove",
+      "AnimationEffect.replace",
+      "AnimationNodeList",
+      "AnimationTimeline.play",
+      "GroupEffect",
+      "SequenceEffect"
+    ]
+  },
+  {
+    "name": "Web App Launch Handler API",
+    "url": "https://wicg.github.io/web-app-launch/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Audio API 1.1",
+    "url": "https://webaudio.github.io/web-audio-api/",
+    "has_bcd": true,
+    "missing_apis": [
+      "AudioContext.onerror",
+      "AudioContext.onsinkchange",
+      "AudioContext.playbackStats",
+      "AudioContext.setSinkId",
+      "AudioContext.sinkId",
+      "AudioListener.forwardX",
+      "AudioListener.forwardY",
+      "AudioListener.forwardZ",
+      "AudioListener.positionX",
+      "AudioListener.positionY",
+      "AudioListener.positionZ",
+      "AudioListener.upX",
+      "AudioListener.upY",
+      "AudioListener.upZ",
+      "AudioParam.automationRate",
+      "AudioParam.cancelAndHoldAtTime",
+      "AudioPlaybackStats",
+      "AudioProcessingEvent.constructor",
+      "AudioSinkInfo",
+      "AudioWorkletGlobalScope.renderQuantumSize",
+      "BaseAudioContext.renderQuantumSize",
+      "OfflineAudioContext.close",
+      "OfflineAudioContext.suspend"
+    ]
+  },
+  {
+    "name": "Web Authentication: An API for accessing Public Key Credentials - Level 3",
+    "url": "https://w3c.github.io/webauthn/",
+    "has_bcd": true,
+    "missing_apis": [
+      "PublicKeyCredential.signalAllAcceptedCredentials",
+      "PublicKeyCredential.signalCurrentUserDetails",
+      "PublicKeyCredential.signalUnknownCredential"
+    ]
+  },
+  {
+    "name": "Web Background Synchronization",
+    "url": "https://wicg.github.io/background-sync/spec/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Bluetooth",
+    "url": "https://bluetooth.spec.whatwg.org/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Bluetooth Scanning",
+    "url": "https://bluetooth.spec.whatwg.org/scanning.html",
+    "has_bcd": true
+  },
+  {
+    "name": "Web IDL Standard",
+    "url": "https://webidl.spec.whatwg.org/",
+    "has_bcd": true,
+    "missing_apis": [
+      "QuotaExceededError"
+    ]
+  },
+  {
+    "name": "Web Install",
+    "url": "https://wicg.github.io/install-element/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Neural Network API",
+    "url": "https://webmachinelearning.github.io/webnn/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web NFC",
+    "url": "https://w3c-cg.github.io/web-nfc/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Periodic Background Synchronization",
+    "url": "https://wicg.github.io/periodic-background-sync/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Share API",
+    "url": "https://w3c.github.io/web-share/",
+    "has_bcd": true
+  },
+  {
+    "name": "Web Speech API",
+    "url": "https://webaudio.github.io/web-speech-api/",
+    "has_bcd": true,
+    "missing_apis": [
+      "SpeechRecognitionResult.speechEndTime",
+      "SpeechRecognitionResult.speechStartTime"
+    ]
+  },
+  {
+    "name": "Web-based Payment Handler API",
+    "url": "https://w3c.github.io/web-based-payment-handler/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebCodecs",
+    "url": "https://w3c.github.io/webcodecs/",
+    "has_bcd": true,
+    "missing_apis": [
+      "VideoFrame.flip",
+      "VideoFrame.metadata",
+      "VideoFrame.rotation"
+    ]
+  },
+  {
+    "name": "WebGL EXT_conservative_depth Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/EXT_conservative_depth/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL EXT_disjoint_timer_query Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL EXT_disjoint_timer_query_webgl2 Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL EXT_render_snorm Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/EXT_render_snorm/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL KHR_parallel_shader_compile Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL NV_shader_noperspective_interpolation Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/NV_shader_noperspective_interpolation/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL OES_sample_variables Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/OES_sample_variables/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL OES_shader_multisample_interpolation Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/OES_shader_multisample_interpolation/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL Specification",
+    "url": "https://registry.khronos.org/webgl/specs/latest/1.0/",
+    "has_bcd": true,
+    "missing_apis": [
+      "WebGL2RenderingContext.drawingBufferFormat",
+      "WebGL2RenderingContext.drawingBufferStorage",
+      "WebGLObject",
+      "WebGLRenderingContext.drawingBufferFormat",
+      "WebGLRenderingContext.drawingBufferStorage"
+    ]
+  },
+  {
+    "name": "WebGL WEBGL_blend_equation_advanced_coherent Extension Draft Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_blend_equation_advanced_coherent/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebGL WEBGL_blend_func_extended Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_blend_func_extended/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_clip_cull_distance Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_clip_cull_distance/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebGL WEBGL_compressed_texture_pvrtc Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_compressed_texture_pvrtc/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_draw_instanced_base_vertex_base_instance Extension Draft Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_draw_instanced_base_vertex_base_instance/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebGL WEBGL_multi_draw Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_multi_draw_instanced_base_vertex_base_instance Extension Draft Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_multi_draw_instanced_base_vertex_base_instance/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebGL WEBGL_polygon_mode Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_polygon_mode/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_provoking_vertex Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_provoking_vertex/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebGL WEBGL_render_shared_exponent Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_render_shared_exponent/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_shader_pixel_local_storage Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_shader_pixel_local_storage/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGL WEBGL_stencil_texturing Extension Specification",
+    "url": "https://registry.khronos.org/webgl/extensions/WEBGL_stencil_texturing/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebGPU",
+    "url": "https://gpuweb.github.io/gpuweb/",
+    "has_bcd": true,
+    "missing_apis": [
+      "GPUComputePassEncoder.setImmediates",
+      "GPURenderBundleEncoder.setImmediates",
+      "GPURenderPassEncoder.setImmediates",
+      "GPUSupportedLimits.maxImmediateSize",
+      "GPUTexture.textureBindingViewDimension"
+    ]
+  },
+  {
+    "name": "WebHID API",
+    "url": "https://hid.spec.whatwg.org/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebMCP",
+    "url": "https://webmachinelearning.github.io/webmcp/",
+    "has_bcd": false
+  },
+  {
+    "name": "WebOTP API",
+    "url": "https://wicg.github.io/web-otp/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebRTC Diagnostic Logging API",
+    "url": "https://wicg.github.io/webrtc-diagnostic-logging/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebRTC Encoded Transform",
+    "url": "https://w3c.github.io/webrtc-encoded-transform/",
+    "has_bcd": true,
+    "missing_apis": [
+      "KeyFrameRequestEvent",
+      "RTCRtpScriptTransformer.onkeyframerequest",
+      "RTCRtpSFrameDecryptor",
+      "RTCRtpSFrameEncryptor",
+      "SFrameDecryptorStream",
+      "SFrameEncryptorStream",
+      "SFrameTransformErrorEvent"
+    ]
+  },
+  {
+    "name": "WebRTC Priority Control API",
+    "url": "https://w3c.github.io/webrtc-priority/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebRTC: Real-Time Communication in Browsers",
+    "url": "https://w3c.github.io/webrtc-pc/",
+    "has_bcd": true,
+    "missing_apis": [
+      "RTCIceCandidate.relayProtocol",
+      "RTCIceCandidate.url",
+      "RTCIceTransport.component",
+      "RTCIceTransport.getLocalCandidates",
+      "RTCIceTransport.getLocalParameters",
+      "RTCIceTransport.getRemoteCandidates",
+      "RTCIceTransport.getRemoteParameters",
+      "RTCPeerConnectionIceEvent.url"
+    ]
+  },
+  {
+    "name": "WebSerial Standard",
+    "url": "https://serial.spec.whatwg.org/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Serial.onconnect",
+      "Serial.ondisconnect"
+    ]
+  },
+  {
+    "name": "WebTransport",
+    "url": "https://w3c.github.io/webtransport/",
+    "has_bcd": true,
+    "missing_apis": [
+      "WebTransportWriter"
+    ]
+  },
+  {
+    "name": "WebUSB API",
+    "url": "https://usb.spec.whatwg.org/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Anchors Module",
+    "url": "https://immersive-web.github.io/anchors/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Augmented Reality Module - Level 1",
+    "url": "https://immersive-web.github.io/webxr-ar-module/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Body Tracking Module - Level 1",
+    "url": "https://immersive-web.github.io/body-tracking/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Depth Sensing Module",
+    "url": "https://immersive-web.github.io/depth-sensing/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Device API",
+    "url": "https://immersive-web.github.io/webxr/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR DOM Overlays Module",
+    "url": "https://immersive-web.github.io/dom-overlays/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Gamepads Module - Level 1",
+    "url": "https://immersive-web.github.io/webxr-gamepads-module/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Hand Input Module - Level 1",
+    "url": "https://immersive-web.github.io/webxr-hand-input/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Hit Test Module",
+    "url": "https://immersive-web.github.io/hit-test/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Layers API Level 1",
+    "url": "https://immersive-web.github.io/layers/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Lighting Estimation API Level 1",
+    "url": "https://immersive-web.github.io/lighting-estimation/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Mesh Detection Module",
+    "url": "https://immersive-web.github.io/real-world-meshing/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Plane Detection Module",
+    "url": "https://immersive-web.github.io/plane-detection/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR Raw Camera Access Module",
+    "url": "https://immersive-web.github.io/raw-camera-access/",
+    "has_bcd": true
+  },
+  {
+    "name": "WebXR/WebGPU Binding Module - Level 1",
+    "url": "https://immersive-web.github.io/webxr-webgpu-binding/",
+    "has_bcd": true
+  },
+  {
+    "name": "Window Controls Overlay",
+    "url": "https://wicg.github.io/window-controls-overlay/",
+    "has_bcd": true
+  },
+  {
+    "name": "Window Management",
+    "url": "https://w3c.github.io/window-management/",
+    "has_bcd": true,
+    "missing_apis": [
+      "Screen.isExtended",
+      "Screen.onchange",
+      "ScreenDetailed",
+      "ScreenDetails",
+      "Window.getScreenDetails",
+      "Window.maximize",
+      "Window.minimize",
+      "Window.restore"
+    ]
+  },
+  {
+    "name": "Writing Assistance APIs",
+    "url": "https://webmachinelearning.github.io/writing-assistance-apis/",
+    "has_bcd": true
+  }
+]

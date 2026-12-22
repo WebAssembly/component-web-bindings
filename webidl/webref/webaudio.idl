@@ -26,7 +26,6 @@ interface BaseAudioContext : EventTarget {
     readonly attribute double currentTime;
     readonly attribute AudioListener listener;
     readonly attribute AudioContextState state;
-    readonly attribute unsigned long renderQuantumSize;
     [SameObject, SecureContext]
     readonly attribute AudioWorklet audioWorklet;
     attribute EventHandler onstatechange;
@@ -80,15 +79,10 @@ interface AudioContext : BaseAudioContext {
     constructor (optional AudioContextOptions contextOptions = {});
     readonly attribute double baseLatency;
     readonly attribute double outputLatency;
-    [SecureContext] readonly attribute (DOMString or AudioSinkInfo) sinkId;
-    attribute EventHandler onsinkchange;
-    attribute EventHandler onerror;
-    [SameObject] readonly attribute AudioPlaybackStats playbackStats;
     AudioTimestamp getOutputTimestamp ();
     Promise<undefined> resume ();
     Promise<undefined> suspend ();
     Promise<undefined> close ();
-    [SecureContext] Promise<undefined> setSinkId ((DOMString or AudioSinkOptions) sinkId);
     MediaElementAudioSourceNode createMediaElementSource (HTMLMediaElement mediaElement);
     MediaStreamAudioSourceNode createMediaStreamSource (MediaStream mediaStream);
     MediaStreamTrackAudioSourceNode createMediaStreamTrackSource (
@@ -107,11 +101,6 @@ dictionary AudioSinkOptions {
     required AudioSinkType type;
 };
 
-[Exposed=Window]
-interface AudioSinkInfo {
-    readonly attribute AudioSinkType type;
-};
-
 dictionary AudioTimestamp {
     double contextTime;
     DOMHighResTimeStamp performanceTime;
@@ -123,8 +112,6 @@ interface OfflineAudioContext : BaseAudioContext {
     constructor(unsigned long numberOfChannels, unsigned long length, float sampleRate);
     Promise<AudioBuffer> startRendering(optional unsigned long? chunkSize = null);
     Promise<undefined> resume();
-    Promise<undefined> suspend(double suspendTime);
-    Promise<undefined> close();
     readonly attribute unsigned long? length;
     attribute EventHandler oncomplete;
 };
@@ -216,7 +203,6 @@ enum AutomationRate {
 [Exposed=Window]
 interface AudioParam {
     attribute float value;
-    attribute AutomationRate automationRate;
     readonly attribute float defaultValue;
     readonly attribute float minValue;
     readonly attribute float maxValue;
@@ -228,7 +214,6 @@ interface AudioParam {
                                     double startTime,
                                     double duration);
     AudioParam cancelScheduledValues (double cancelTime);
-    AudioParam cancelAndHoldAtTime (double cancelTime);
 };
 
 [Exposed=Window]
@@ -290,31 +275,15 @@ interface AudioDestinationNode : AudioNode {
 
 [Exposed=Window]
 interface AudioListener {
-    readonly attribute AudioParam positionX;
-    readonly attribute AudioParam positionY;
-    readonly attribute AudioParam positionZ;
-    readonly attribute AudioParam forwardX;
-    readonly attribute AudioParam forwardY;
-    readonly attribute AudioParam forwardZ;
-    readonly attribute AudioParam upX;
-    readonly attribute AudioParam upY;
-    readonly attribute AudioParam upZ;
     undefined setPosition (float x, float y, float z);
     undefined setOrientation (float x, float y, float z, float xUp, float yUp, float zUp);
 };
 
 [Exposed=Window]
 interface AudioProcessingEvent : Event {
-    constructor (DOMString type, AudioProcessingEventInit eventInitDict);
     readonly attribute double playbackTime;
     readonly attribute AudioBuffer inputBuffer;
     readonly attribute AudioBuffer outputBuffer;
-};
-
-dictionary AudioProcessingEventInit : EventInit {
-    required double playbackTime;
-    required AudioBuffer inputBuffer;
-    required AudioBuffer outputBuffer;
 };
 
 enum BiquadFilterType {
@@ -613,7 +582,6 @@ interface AudioWorkletGlobalScope : WorkletGlobalScope {
     readonly attribute unsigned long long currentFrame;
     readonly attribute double currentTime;
     readonly attribute float sampleRate;
-    readonly attribute unsigned long renderQuantumSize;
     readonly attribute MessagePort port;
 };
 
@@ -658,14 +626,3 @@ dictionary AudioParamDescriptor {
     AutomationRate automationRate = "a-rate";
 };
 
-[Exposed=Window, SecureContext]
-interface AudioPlaybackStats {
-    readonly attribute double underrunDuration;
-    readonly attribute unsigned long underrunEvents;
-    readonly attribute double totalDuration;
-    readonly attribute double averageLatency;
-    readonly attribute double minimumLatency;
-    readonly attribute double maximumLatency;
-    undefined resetLatency();
-    [Default] object toJSON();
-};

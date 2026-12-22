@@ -7,28 +7,13 @@
 partial interface AnimationTimeline {
     readonly attribute CSSNumberish? currentTime;
     readonly attribute CSSNumberish? duration;
-    Animation play (optional AnimationEffect? effect = null);
 };
 
 [Exposed=Window]
 partial interface Animation {
     attribute CSSNumberish?       startTime;
     attribute CSSNumberish?       currentTime;
-    attribute AnimationTrigger?   trigger;
     readonly attribute double? overallProgress;
-};
-
-[Exposed=Window]
-partial interface AnimationEffect {
-    // Timing hierarchy
-    readonly attribute GroupEffect?     parent;
-    readonly attribute AnimationEffect? previousSibling;
-    readonly attribute AnimationEffect? nextSibling;
-
-    undefined before (AnimationEffect... effects);
-    undefined after (AnimationEffect... effects);
-    undefined replace (AnimationEffect... effects);
-    undefined remove ();
 };
 
 partial dictionary EffectTiming {
@@ -49,34 +34,6 @@ partial dictionary ComputedEffectTiming {
     CSSNumberish?        localTime;
 };
 
-[Exposed=Window]
-interface GroupEffect {
-  constructor(sequence<AnimationEffect>? children,
-              optional (unrestricted double or EffectTiming) timing = {});
-
-  readonly attribute AnimationNodeList  children;
-  readonly attribute AnimationEffect?   firstChild;
-  readonly attribute AnimationEffect?   lastChild;
-  GroupEffect clone ();
-
-  undefined prepend (AnimationEffect... effects);
-  undefined append (AnimationEffect... effects);
-};
-
-[Exposed=Window]
-interface AnimationNodeList {
-    readonly attribute unsigned long length;
-    getter AnimationEffect? item (unsigned long index);
-};
-
-[Exposed=Window]
-interface SequenceEffect : GroupEffect {
-  constructor(sequence<AnimationEffect>? children,
-              optional (unrestricted double or EffectTiming) timing = {});
-
-  SequenceEffect clone ();
-};
-
 partial interface KeyframeEffect {
     attribute IterationCompositeOperation    iterationComposite;
 };
@@ -88,7 +45,7 @@ partial dictionary KeyframeEffectOptions {
 enum IterationCompositeOperation { "replace", "accumulate" };
 
 callback EffectCallback = undefined (double? progress,
-                                (Element or CSSPseudoElement) currentTarget,
+                                Element currentTarget,
                                 Animation animation);
 
 dictionary TimelineRangeOffset {
@@ -99,7 +56,6 @@ dictionary TimelineRangeOffset {
 partial dictionary KeyframeAnimationOptions {
     (TimelineRangeOffset or CSSNumericValue or CSSKeywordValue or DOMString) rangeStart = "normal";
     (TimelineRangeOffset or CSSNumericValue or CSSKeywordValue or DOMString) rangeEnd = "normal";
-    AnimationTrigger? trigger;
 };
 
 [Exposed=Window]

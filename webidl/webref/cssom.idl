@@ -124,20 +124,12 @@ interface CSSPageDescriptors : CSSStyleDeclaration {
   attribute [LegacyNullToEmptyString] CSSOMString size;
   attribute [LegacyNullToEmptyString] CSSOMString pageOrientation;
   attribute [LegacyNullToEmptyString] CSSOMString page-orientation;
-  attribute [LegacyNullToEmptyString] CSSOMString marks;
-  attribute [LegacyNullToEmptyString] CSSOMString bleed;
 };
 
 [Exposed=Window]
 interface CSSPageRule : CSSGroupingRule {
            attribute CSSOMString selectorText;
   [SameObject, PutForwards=cssText] readonly attribute CSSPageDescriptors style;
-};
-
-[Exposed=Window]
-interface CSSMarginRule : CSSRule {
-  readonly attribute CSSOMString name;
-  [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
 };
 
 [Exposed=Window]
