@@ -1257,31 +1257,36 @@ impl<'a> Generator<'a> {
         };
         let mut has_resource = parent_has_resource;
         for m in dict.members.iter() {
-            // TODO: We currently have no equivalent of external-id for record
-            // fields, so we just have to reject any fields with names that
-            // don't round-trip.
+            // Individual fields can fail if their type is unsupported or if
+            // their name can't round-trip (since currently we have no
+            // equivalent of external-id for record fields). But if the field
+            // is optional, we can exclude it without failing the whole
+            // dictionary.
             let wit_name = names::identifier_to_name(m.name, Case::Camel);
-            if wit_name.external_id.is_some() {
-                return Err(Unsupported::Unsupported(format!(
-                    "dictionary member name `{}`",
-                    m.name
-                )));
-            }
+            let mut ty = match (wit_name.external_id, self.type_to_wit(&m.ty, pos)) {
+                (None, Ok(ty)) => ty,
 
-            // Get the WIT type.
-            let mut ty = match self.type_to_wit(&m.ty, pos) {
-                Ok(ty) => ty,
+                (_, Err(e)) if m.required => return Err(e),
+                (Some(_), _) if m.required => {
+                    return Err(Unsupported::Unsupported(format!(
+                        "required dictionary field `{}` with unusual name",
+                        m.name
+                    )));
+                }
 
-                // If we cannot map the field to WIT, and the field is
-                // required, we reject the whole dictionary.
-                Err(e) if m.required => return Err(e),
-
-                // But otherwise, we can just drop the field.
-                Err(e) => {
+                (_, Err(e)) => {
                     self.diagnostics.borrow_mut().dropped(
                         e.kind(),
                         format!("{}.{}", dict.name, m.name),
-                        e.to_string(),
+                        "optional dictionary field with unsupported type",
+                    );
+                    continue;
+                }
+                (Some(_), _) => {
+                    self.diagnostics.borrow_mut().dropped(
+                        Unsupported::Unsupported("".into()).kind(),
+                        format!("{}.{}", dict.name, m.name),
+                        "optional dictionary field with unusual name",
                     );
                     continue;
                 }
