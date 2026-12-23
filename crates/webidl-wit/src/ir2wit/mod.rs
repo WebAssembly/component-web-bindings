@@ -295,11 +295,6 @@ impl<'a> Generator<'a> {
                 && scope.types.is_empty()
                 && scope.funcs.is_empty()
             {
-                self.diagnostics.borrow_mut().dropped(
-                    "empty-namespace",
-                    scope.name.label,
-                    "namespace has no supported members",
-                );
                 continue;
             }
 
