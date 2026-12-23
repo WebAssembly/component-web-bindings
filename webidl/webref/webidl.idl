@@ -9,7 +9,8 @@ typedef (Int8Array or Int16Array or Int32Array or
          Float16Array or Float32Array or Float64Array or DataView) ArrayBufferView;
 
 typedef (ArrayBuffer or ArrayBufferView) BufferSource;
-typedef (ArrayBuffer or SharedArrayBuffer or [AllowShared] ArrayBufferView) AllowSharedBufferSource;
+// typedef (ArrayBuffer or SharedArrayBuffer or [AllowShared] ArrayBufferView) AllowSharedBufferSource;
+typedef (ArrayBuffer or [AllowShared] ArrayBufferView) AllowSharedBufferSource;
 [Exposed=*,
  Serializable]
 interface DOMException { // but see below note about JavaScript binding

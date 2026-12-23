@@ -20,12 +20,6 @@ const REJECTED: &str = "rejected";
 
 const MAX_VARIADIC_ARGS: usize = 16;
 
-/// Some WebIDL typedefs have well-known mappings in our bindings. For example,
-/// `BufferSource` maps to `list<u8>` when used as a param. Such typedefs must
-/// be excluded from certain parts of the generation process.
-const WELL_KNOWN_TYPEDEFS: &[&str] =
-    &["BufferSource", "ArrayBufferView", "AllowSharedBufferSource"];
-
 /// Generates a WIT package given a parsed set of WebIDL definitions and the
 /// global being targeted, e.g. Window or DedicatedWorkerGlobalScope.
 pub fn generate(
@@ -1011,7 +1005,17 @@ impl<'a> Generator<'a> {
                 Pos::Param { .. } => {
                     return Err(Unsupported::UnsupportedAsParam("record<K, V>".into()));
                 }
-                Pos::Result => self.map_type(self.type_to_wit(k, pos)?, self.type_to_wit(v, pos)?),
+                Pos::Result => {
+                    let k = self.type_to_wit(k, pos)?;
+                    let v = self.type_to_wit(v, pos)?;
+                    // The component model does not allow resources in maps.
+                    if k.has_resource || v.has_resource {
+                        return Err(Unsupported::Unsupported(
+                            "record<K, V> containing resources".into(),
+                        ));
+                    }
+                    self.map_type(k, v)
+                }
             },
             Type::Promise(t) => match pos {
                 // TODO: This is maybe right but definitely confusing. There's
@@ -1037,49 +1041,8 @@ impl<'a> Generator<'a> {
     fn named_webidl_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
         use wit::TypeKind as TK;
 
-        // Early-out with several well-known named WebIDL types.
-        match ident {
-            // Typed arrays map to component numeric lists
-            "Int8Array" => return Ok(self.scalar_list_type(TK::S8)),
-            "Uint8Array" => return Ok(self.scalar_list_type(TK::U8)),
-            "Int16Array" => return Ok(self.scalar_list_type(TK::S16)),
-            "Uint16Array" => return Ok(self.scalar_list_type(TK::U16)),
-            "Int32Array" => return Ok(self.scalar_list_type(TK::S32)),
-            "Uint32Array" => return Ok(self.scalar_list_type(TK::U32)),
-            "Float32Array" => return Ok(self.scalar_list_type(TK::F32)),
-            "Float64Array" => return Ok(self.scalar_list_type(TK::F64)),
-            "BigInt64Array" => return Ok(self.scalar_list_type(TK::S64)),
-            "BigUint64Array" => return Ok(self.scalar_list_type(TK::U64)),
-
-            // These three are typedefs that encompass a buffer-y thing, all
-            // of which work fine in param position (as they can be converted
-            // to a Uint8Array) but not in result position without doing some
-            // kind of obnoxious union of resource types, which probably
-            // wouldn't round-trip the way we want?
-            //
-            // TODO: See if these are actually returned and see if we need to
-            // improve the ergonomics of those APIs.
-            _ if WELL_KNOWN_TYPEDEFS.contains(&ident) => match pos {
-                Pos::Param { .. } => return Ok(self.scalar_list_type(TK::U8)),
-                Pos::Result => return Err(Unsupported::UnsupportedAsResult(ident.into())),
-            },
-
-            // It's not possible to satisfy a lowered Uint8ClampedArray param
-            // because no component type maps to it, but a Uint8ClampedArray
-            // result maps to list<u8> just fine. Ditto for Float16Array with
-            // list<f32>.
-            "Uint8ClampedArray" => match pos {
-                Pos::Param { .. } => return Err(Unsupported::UnsupportedAsParam(ident.into())),
-                Pos::Result => return Ok(self.scalar_list_type(TK::U8)),
-            },
-            "Float16Array" => match pos {
-                Pos::Param { .. } => return Err(Unsupported::UnsupportedAsParam(ident.into())),
-                Pos::Result => return Ok(self.scalar_list_type(TK::F32)),
-            },
-
-            "WindowProxy" => return self.named_webidl_type("Window", pos),
-
-            _ => {}
+        if ident == "WindowProxy" {
+            return self.named_webidl_type("Window", pos);
         }
 
         if let Some(t) = self.resource_type(ident, pos) {
@@ -1118,11 +1081,6 @@ impl<'a> Generator<'a> {
         // generate a new WIT type definition for it using the typedef's name,
         // or treat the typedef as if it was written inline.
         if let Some(target) = self.defs.typedefs.get(ident) {
-            // Some typedefs have hand-written WIT instead.
-            if let Some(t) = self.typedef_override(ident, pos) {
-                return Ok(t);
-            }
-
             // Strip the null-ness so we can identify the overall kind of type
             // we are looking at.
             let non_null = match target {
@@ -1159,21 +1117,6 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Hand-written WIT for specific WebIDL typedefs.
-    fn typedef_override(&self, ident: &str, pos: Pos) -> Option<wit::Type> {
-        match ident {
-            "ImageDataArray" => Some(self.define_union(
-                vec![
-                    self.resource_type("Uint8ClampedArray", pos).unwrap(),
-                    self.resource_type("Float16Array", pos).unwrap(),
-                ],
-                Some(ident),
-                pos,
-            )),
-            _ => None,
-        }
-    }
-
     /// Our current strategy for passing "any JS value" is a union of f64,
     /// string, and object. This is really not perfect since it doesn't support
     /// undefined and null, and booleans get lumped in with numbers. So that's
@@ -1206,10 +1149,6 @@ impl<'a> Generator<'a> {
             has_resource: elem.has_resource,
             kind: wit::TypeKind::List(Box::new(elem)),
         }
-    }
-
-    fn scalar_list_type(&self, elem: wit::TypeKind) -> wit::Type {
-        self.list_type(self.scalar_type(elem))
     }
 
     fn option_type(&self, inner: wit::Type) -> wit::Type {
@@ -1569,15 +1508,8 @@ impl<'a> Generator<'a> {
                 *nullable = true;
                 self.flatten_webidl_union(t, out, nullable);
             }
-            Type::Named(n) if !WELL_KNOWN_TYPEDEFS.contains(n) => match self.defs.typedefs.get(n) {
-                Some(target) => {
-                    assert!(
-                        self.typedef_override(n, Pos::Param { own: false })
-                            .is_none(), // NOTE: pos doesn't actually matter, we just need to check the Some-ness
-                        "overridden typedef {n} cannot be flattened into a union",
-                    );
-                    self.flatten_webidl_union(target, out, nullable)
-                }
+            Type::Named(n) => match self.defs.typedefs.get(n) {
+                Some(target) => self.flatten_webidl_union(target, out, nullable),
                 None => out.push(t),
             },
             _ => out.push(t),
@@ -1752,7 +1684,6 @@ enum Unsupported {
     // Type is recognized but not yet supported.
     Unsupported(String),
     UnsupportedAsParam(String),
-    UnsupportedAsResult(String),
 }
 
 impl Unsupported {
@@ -1761,7 +1692,6 @@ impl Unsupported {
             Unsupported::Unknown(_) => "unknown",
             Unsupported::Unsupported(_) => "unsupported",
             Unsupported::UnsupportedAsParam(_) => "unsupported-param",
-            Unsupported::UnsupportedAsResult(_) => "unsupported-result",
         }
     }
 }
@@ -1773,9 +1703,6 @@ impl fmt::Display for Unsupported {
             Unsupported::Unsupported(n) => write!(f, "{n} is not supported yet"),
             Unsupported::UnsupportedAsParam(n) => {
                 write!(f, "`{n}` is not supported as a param")
-            }
-            Unsupported::UnsupportedAsResult(n) => {
-                write!(f, "`{n}` is not supported as a result")
             }
         }
     }
