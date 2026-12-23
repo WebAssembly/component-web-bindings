@@ -7,6 +7,8 @@ interface Error {
   readonly attribute DOMString message;
 };
 
+typedef DOMString CSSOMString;
+
 // We represent all typed arrays and buffer-y things as resource types, because
 // many web APIs depend on buffer identify, or use them as out params, etc., or
 // it's simply unwise to eagerly copy all the data into wasm memory at function

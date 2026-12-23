@@ -953,9 +953,7 @@ impl<'a> Generator<'a> {
     }
 
     /// Return the WIT params for the arguments of an operation, constructor,
-    /// or callback. Somewhat confusingly, you can pass [Pos::Result] if you
-    /// like; this will treat the param types as if they were in results, which
-    /// in practice just means resource values are owned instead of borrowed.
+    /// or callback.
     fn params(&self, args: &[Argument], pos: Pos) -> Result<Vec<(String, wit::Type)>, Unsupported> {
         let mut params: Vec<(String, wit::Type)> = Vec::new();
         for arg in args.iter() {
