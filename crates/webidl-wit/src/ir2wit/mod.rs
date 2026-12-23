@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     diagnostics::DiagnosticsBuilder,
+    infallible::Infallible,
     ir::{Argument, Defs, Exposure, ExtAttrValue, Interface, Member, MemberKind, Namespace, Type},
     ir2wit::names::Case,
     metadata, wit,
@@ -80,13 +81,18 @@ struct Generator<'a> {
     constants: RefCell<Vec<metadata::Constant>>,
     /// Enums, for the metadata file.
     enums: RefCell<BTreeSet<&'a str>>,
+    /// Contents of INFALLIBLE_APIS.json.
+    infallible: Infallible,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
 impl<'a> Generator<'a> {
     pub fn new(defs: &'a Defs<'a>, diagnostics: &'a mut DiagnosticsBuilder) -> Generator<'a> {
+        let infallible: Infallible = serde_json::from_str(include_str!("../INFALLIBLE_APIS.json"))
+            .expect("INFALLIBLE_APIS.json should be valid");
         Generator {
             defs,
+            infallible,
             defined_types: BTreeMap::new().into(),
             callback_impls: Vec::new().into(),
             scopes: Vec::new(),
@@ -489,7 +495,11 @@ impl<'a> Generator<'a> {
                         external_id: wit_name.external_id.clone(),
                         annotations: wit::FuncAnnotations::getter(*is_static),
                         params: Vec::new(),
-                        result: Some(wit_type_result.clone()),
+                        result: self.fallible_result_type(
+                            Some(wit_type_result.clone()),
+                            self.infallible.check_getter(owner, name)
+                                || matches!(ty, Type::Promise(_)),
+                        ),
                         docs: "".into(), // TODO(docs)
                     });
                     if !readonly {
@@ -509,7 +519,10 @@ impl<'a> Generator<'a> {
                             external_id: wit_name.external_id,
                             annotations: wit::FuncAnnotations::setter(*is_static),
                             params: vec![("value".into(), wit_type_param)],
-                            result: Some(self.result_type(None, Some(self.error_type()))),
+                            result: self.fallible_result_type(
+                                None,
+                                self.infallible.check_setter(owner, name),
+                            ),
                             docs: "".into(), // TODO(docs)
                         })
                     }
@@ -565,7 +578,9 @@ impl<'a> Generator<'a> {
                         Owner::Resource { .. } => wit::FuncAnnotations::method(*is_static),
                         Owner::Namespace => wit::FuncAnnotations::default(),
                     };
-                    match self.operation(name, args, ret, annotations) {
+                    let op_infallible = self.infallible.check_operation(owner, name)
+                        || matches!(ret, Type::Promise(_));
+                    match self.operation(name, args, ret, annotations, op_infallible) {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
                             if is_variadic {
@@ -596,7 +611,7 @@ impl<'a> Generator<'a> {
                         continue;
                     }
 
-                    match self.constructor(owner, args) {
+                    match self.constructor(owner, args, self.infallible.check_constructor(owner)) {
                         Ok(f) => wit_funcs.push(f),
                         Err(e) => {
                             self.diagnostics
@@ -621,6 +636,7 @@ impl<'a> Generator<'a> {
         args: &[Argument],
         ret: &Type,
         annotations: wit::FuncAnnotations,
+        infallible: bool,
     ) -> Result<(Vec<wit::Func>, bool), Unsupported> {
         let variadic_arg = args.last().filter(|a| a.variadic);
         let fixed_args = match variadic_arg {
@@ -633,7 +649,7 @@ impl<'a> Generator<'a> {
             Type::Undefined => None,
             t => Some(self.type_to_wit(t, Pos::Result)?),
         };
-        let result = self.result_type(ok_type, Some(self.error_type()));
+        let result = self.fallible_result_type(ok_type, infallible);
         let wit_name = names::identifier_to_name(ident, Case::Camel);
 
         // If we do not have a variadic arg, return just the base function.
@@ -644,7 +660,7 @@ impl<'a> Generator<'a> {
                     external_id: wit_name.external_id,
                     annotations,
                     params: fixed_params,
-                    result: Some(result),
+                    result,
                     docs: "".into(), // TODO(docs)
                 }],
                 false,
@@ -664,7 +680,7 @@ impl<'a> Generator<'a> {
                 external_id: Some(ident.to_string()),
                 annotations: annotations.clone(),
                 params: unrolled_params,
-                result: Some(result.clone()),
+                result: result.clone(),
                 docs: "".into(), // TODO(docs)
             });
         }
@@ -672,7 +688,12 @@ impl<'a> Generator<'a> {
     }
 
     /// Return the WIT constructor for a (non-overloaded) WebIDL constructor.
-    fn constructor(&self, owner: &str, args: &[Argument]) -> Result<wit::Func, Unsupported> {
+    fn constructor(
+        &self,
+        owner: &str,
+        args: &[Argument],
+        infallible: bool,
+    ) -> Result<wit::Func, Unsupported> {
         let params = self.params(args, Pos::Param { own: false })?;
         let resource_type = self.defined_type(names::identifier_to_label(owner));
         assert!(resource_type.has_resource);
@@ -681,7 +702,10 @@ impl<'a> Generator<'a> {
             external_id: None,
             annotations: wit::FuncAnnotations::constructor(),
             params,
-            result: Some(self.result_type(Some(resource_type), Some(self.error_type()))),
+            result: match infallible {
+                true => None,
+                false => Some(self.result_type(Some(resource_type), Some(self.error_type()))),
+            },
             docs: "".into(), // TODO(docs)
         })
     }
@@ -1199,6 +1223,15 @@ impl<'a> Generator<'a> {
         wit::Type {
             has_resource: k.has_resource || v.has_resource,
             kind: wit::TypeKind::Map(Box::new(k), Box::new(v)),
+        }
+    }
+
+    /// If infallible, just returns ok. Otherwise, returns `result<ok, error>`.
+    fn fallible_result_type(&self, ok: Option<wit::Type>, infallible: bool) -> Option<wit::Type> {
+        if infallible {
+            ok
+        } else {
+            Some(self.result_type(ok, Some(self.error_type())))
         }
     }
 

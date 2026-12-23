@@ -1,4 +1,5 @@
 pub mod diagnostics;
+pub mod infallible;
 pub mod ir;
 pub mod ir2wit;
 pub mod metadata;

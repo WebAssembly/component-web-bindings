@@ -70,7 +70,15 @@ impl<'src> Builder<'src> {
     fn definition(&mut self, def: &Definition<'src>, diagnostics: &mut DiagnosticsBuilder) {
         match def {
             Definition::Callback(d) => {
-                assert!(d.constructor.is_none(), "nonstandard WebIDL");
+                if d.constructor.is_some() {
+                    // Gecko-only, e.g. `callback constructor Foo = ...`.
+                    diagnostics.error(
+                        "nonstandard",
+                        d.identifier.0,
+                        "callback constructors are not standard WebIDL",
+                    );
+                    return;
+                }
                 insert(
                     &mut self.defs.callbacks,
                     d.identifier.0,
@@ -90,7 +98,12 @@ impl<'src> Builder<'src> {
                         name: d.identifier.0,
                         parent: d.inheritance.map(|i| i.identifier.0),
                         ext: ext_attrs(&d.attributes),
-                        members: interface_members(&d.members.body, Exposure::None),
+                        members: interface_members(
+                            d.identifier.0,
+                            &d.members.body,
+                            Exposure::None,
+                            diagnostics,
+                        ),
                     },
                     diagnostics,
                 );
@@ -103,15 +116,21 @@ impl<'src> Builder<'src> {
                         name: d.identifier.0,
                         parent: d.inheritance.map(|i| i.identifier.0),
                         ext: ext_attrs(&d.attributes),
-                        members: interface_members(&d.members.body, Exposure::None),
+                        members: interface_members(
+                            d.identifier.0,
+                            &d.members.body,
+                            Exposure::None,
+                            diagnostics,
+                        ),
                     },
                     diagnostics,
                 );
             }
             Definition::PartialInterface(d) => {
                 let exposure = ext_attrs(&d.attributes).exposure();
-                self.partial_interfaces
-                    .push((d.identifier.0, interface_members(&d.members.body, exposure)));
+                let members =
+                    interface_members(d.identifier.0, &d.members.body, exposure, diagnostics);
+                self.partial_interfaces.push((d.identifier.0, members));
             }
             Definition::InterfaceMixin(d) => {
                 let exposure = ext_attrs(&d.attributes).exposure();
@@ -299,11 +318,27 @@ fn member<'src>(
 }
 
 fn interface_members<'src>(
+    owner: &str,
     members: &[InterfaceMember<'src>],
     exposure: Exposure<'src>,
+    diagnostics: &mut DiagnosticsBuilder,
 ) -> Vec<Member<'src>> {
     members
         .iter()
+        .filter(|m| {
+            // Gecko still uses legacycaller.
+            if let InterfaceMember::Operation(o) = m
+                && matches!(o.special, Some(WSpecial::LegacyCaller(_)))
+            {
+                diagnostics.error(
+                    "nonstandard",
+                    format!("{owner}.<legacycaller>"),
+                    "legacycaller was removed from WebIDL",
+                );
+                return false;
+            }
+            true
+        })
         .map(|m| match m {
             InterfaceMember::Const(c) => member(const_member(c), &c.attributes, &exposure),
             InterfaceMember::Attribute(a) => {
