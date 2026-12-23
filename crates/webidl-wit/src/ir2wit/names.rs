@@ -239,9 +239,92 @@ pub fn camel_case(label: &str) -> String {
     first + &parts.map(cap_first).collect::<String>()
 }
 
+pub fn overload_suffixes(overloads_params: &[Vec<&str>]) -> Vec<String> {
+    assert!(!overloads_params.is_empty());
+
+    let first_params = &overloads_params[0];
+    let prefix_length = (0..first_params.len())
+        .take_while(|&i| {
+            overloads_params
+                .iter()
+                .all(|params| params.get(i) == Some(&first_params[i]))
+        })
+        .count();
+    overloads_params
+        .iter()
+        .map(|overload| {
+            let wittified: Vec<String> = overload[prefix_length..]
+                .iter()
+                .map(|n| identifier_to_label(n))
+                .collect();
+            let joined = wittified.join("-");
+            match joined.is_empty() {
+                true => joined,
+                false => "-".to_string() + &joined,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overloads() {
+        let cases: &[(&[&[&str]], &[&str])] = &[
+            (&[&["options"], &["x", "y"]], &["-options", "-x-y"]),
+            (
+                &[
+                    &["image", "dx", "dy"],
+                    &["image", "dx", "dy", "dw", "dh"],
+                    &["image", "sx", "sy", "sw", "sh", "dx", "dy", "dw", "dh"],
+                ],
+                &["-dx-dy", "-dx-dy-dw-dh", "-sx-sy-sw-sh-dx-dy-dw-dh"],
+            ),
+            (
+                &[
+                    &[],
+                    &["output"],
+                    &["destinationNode"],
+                    &["destinationNode", "output"],
+                ],
+                &[
+                    "",
+                    "-output",
+                    "-destination-node",
+                    "-destination-node-output",
+                ],
+            ),
+            (
+                &[
+                    &["x", "y", "width", "height", "format", "type", "dstData"],
+                    &["x", "y", "width", "height", "format", "type", "offset"],
+                    &[
+                        "x",
+                        "y",
+                        "width",
+                        "height",
+                        "format",
+                        "type",
+                        "dstData",
+                        "dstOffset",
+                    ],
+                ],
+                &["-dst-data", "-offset", "-dst-data-dst-offset"],
+            ),
+            (&[&["data", "init"], &[]], &["-data-init", ""]),
+            (
+                &[&["method", "url"], &["method", "url", "async"]],
+                &["", "-async"],
+            ),
+        ];
+        for (input, expected) in cases {
+            let input: Vec<Vec<&str>> = input.iter().map(|a| a.to_vec()).collect();
+            let expected: Vec<String> = expected.iter().map(|e| e.to_string()).collect();
+            assert_eq!(overload_suffixes(&input), expected);
+        }
+    }
 
     #[test]
     fn labels() {

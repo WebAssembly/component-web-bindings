@@ -69,14 +69,11 @@ struct Generator<'a> {
     /// Names of WebIDL dictionaries currently being processed, used to detect
     /// circular dependencies.
     dictionaries_in_progress: RefCell<Vec<String>>,
-    /// Variadic operations that were unrolled, for the metadata file.
-    variadics: RefCell<Vec<metadata::Variadic>>,
-    /// Constants, for the metadata file.
-    constants: RefCell<Vec<metadata::Constant>>,
-    /// Enums, for the metadata file.
-    enums: RefCell<BTreeSet<&'a str>>,
+    /// Enums actually referenced in our output.
+    emitted_enums: RefCell<BTreeSet<&'a str>>,
     /// Contents of INFALLIBLE_APIS.json.
     infallible: Infallible,
+    metadata: RefCell<metadata::MetadataBuilder>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
 
@@ -92,9 +89,8 @@ impl<'a> Generator<'a> {
             scopes: Vec::new(),
             namespace_scopes: HashMap::new(),
             dictionaries_in_progress: Vec::new().into(),
-            variadics: Vec::new().into(),
-            constants: Vec::new().into(),
-            enums: BTreeSet::new().into(),
+            emitted_enums: BTreeSet::new().into(),
+            metadata: metadata::MetadataBuilder::new().into(),
             diagnostics: diagnostics.into(),
         }
     }
@@ -239,7 +235,7 @@ impl<'a> Generator<'a> {
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             resource_from_ident.insert(interface.name, (wit_name.label.as_str(), *scope));
         }
-        let mut hierarchy: BTreeMap<&str, metadata::ResourceHierarchy> = BTreeMap::new();
+        let mut hierarchy_map: BTreeMap<&str, metadata::ResourceHierarchy> = BTreeMap::new();
         let mut cast_funcs: Vec<wit::Func> = Vec::new();
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             let child = wit_name.label.as_str();
@@ -267,12 +263,12 @@ impl<'a> Generator<'a> {
                     docs: "".into(),
                 });
 
-                hierarchy
+                hierarchy_map
                     .entry(child)
                     .or_insert_with(|| self.resource_hierarchy(child, *scope))
                     .ancestors
                     .push(ancestor.into());
-                hierarchy
+                hierarchy_map
                     .entry(ancestor)
                     .or_insert_with(|| self.resource_hierarchy(ancestor, ancestor_scope))
                     .descendants
@@ -280,7 +276,7 @@ impl<'a> Generator<'a> {
             }
         }
         self.scopes[cast_scope_id].funcs = cast_funcs;
-        let mut hierarchy: Vec<metadata::ResourceHierarchy> = hierarchy.into_values().collect();
+        let mut hierarchy: Vec<metadata::ResourceHierarchy> = hierarchy_map.into_values().collect();
         for h in hierarchy.iter_mut() {
             h.descendants.sort_by(|a, b| wit::name_cmp(a, b));
         }
@@ -382,9 +378,8 @@ impl<'a> Generator<'a> {
             worlds: vec![world],
         };
         p.sort();
-        let mut enums: Vec<metadata::Enum> = Vec::new();
-        for name in self.enums.take() {
-            enums.push(metadata::Enum {
+        for name in self.emitted_enums.take() {
+            self.metadata.borrow_mut().add_enum(metadata::Enum {
                 name: names::identifier_to_label(name),
                 values: defs.enums[name]
                     .values
@@ -393,13 +388,8 @@ impl<'a> Generator<'a> {
                     .collect(),
             });
         }
-        let metadata = metadata::Metadata {
-            variadics: self.variadics.take(),
-            constants: self.constants.take(),
-            enums,
-            hierarchy,
-        };
-        Some((p, metadata))
+        self.metadata.borrow_mut().set_hierarchy(hierarchy);
+        Some((p, self.metadata.take().finish()))
     }
 
     fn push_scope(&mut self, name: names::Name) {
@@ -412,25 +402,51 @@ impl<'a> Generator<'a> {
 
     // Return the WIT functions for a given interface or namespace.
     fn members(&self, owner: &str, members: &[&Member], owner_kind: Owner) -> Vec<wit::Func> {
-        // Count overloaded operations up front so we can more efficiently
-        // handle overloads below.
-        let mut operation_counts: HashMap<&str, usize> = HashMap::new();
+        // Group operations into overload sets (in WebIDL order) up front and
+        // compute their name suffixes.
         let mut constructor_count = 0;
-        for m in members.iter() {
-            match &m.kind {
-                MemberKind::Operation {
-                    name: Some(name), ..
-                } => {
-                    *operation_counts.entry(name).or_insert(0) += 1;
+        let mut overload_suffix_from_index: HashMap<usize, String> = HashMap::new();
+        {
+            let mut overload_sets: Vec<Vec<usize>> = Vec::new();
+            let mut overload_set_index_from_name: HashMap<&str, usize> = HashMap::new();
+            for (i, m) in members.iter().enumerate() {
+                match &m.kind {
+                    MemberKind::Operation {
+                        name: Some(name), ..
+                    } => {
+                        let set = *overload_set_index_from_name.entry(name).or_insert_with(|| {
+                            overload_sets.push(Vec::new());
+                            overload_sets.len() - 1
+                        });
+                        overload_sets[set].push(i);
+                    }
+                    MemberKind::Constructor { .. } => constructor_count += 1,
+                    _ => {}
                 }
-                MemberKind::Constructor { .. } => constructor_count += 1,
-                _ => {}
+            }
+            for set_members in &overload_sets {
+                if set_members.len() < 2 {
+                    continue;
+                }
+                let paramses: Vec<Vec<&str>> = set_members
+                    .iter()
+                    .map(|&i| {
+                        let MemberKind::Operation { args, .. } = &members[i].kind else {
+                            panic!();
+                        };
+                        args.iter().map(|arg| arg.name).collect::<Vec<&str>>()
+                    })
+                    .collect();
+                let suffixes = names::overload_suffixes(&paramses);
+                for (&member_index, suffix) in set_members.iter().zip(suffixes) {
+                    overload_suffix_from_index.insert(member_index, suffix);
+                }
             }
         }
 
         // Convert all members to WIT definitions.
         let mut wit_funcs: Vec<wit::Func> = Vec::new();
-        for m in members.iter() {
+        for (i, m) in members.iter().enumerate() {
             let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
 
             // TODO: Should we just drop these things...?
@@ -456,7 +472,7 @@ impl<'a> Generator<'a> {
                         panic!("unsupported constant value {value} for {item}")
                     });
                     let (interface, resource) = self.metadata_owner(owner, owner_kind);
-                    self.constants.borrow_mut().push(metadata::Constant {
+                    self.metadata.borrow_mut().add_constant(metadata::Constant {
                         interface,
                         resource,
                         name: names::identifier_to_label(name),
@@ -532,7 +548,7 @@ impl<'a> Generator<'a> {
 
                 // Operations map to normal component functions / methods.
                 MemberKind::Operation {
-                    name,
+                    name: ident,
                     args,
                     ret,
                     is_static,
@@ -547,7 +563,7 @@ impl<'a> Generator<'a> {
                     // special operations. Stringifiers are always fine (since
                     // they always map to `to-string`) but anonymous special
                     // operations are not.
-                    let Some(name) = name else {
+                    let Some(ident) = ident else {
                         if special.is_some() {
                             // e.g. `getter double (DOMString propertyName);`
                             self.diagnostics.borrow_mut().dropped(
@@ -559,30 +575,39 @@ impl<'a> Generator<'a> {
                         continue;
                     };
 
-                    if operation_counts[name] > 1 {
-                        self.diagnostics.borrow_mut().dropped(
-                            "overload",
-                            item,
-                            "overloaded operations are not supported yet",
-                        );
-                        continue;
-                    }
-
+                    let base_wit_name = names::identifier_to_label(*ident);
+                    let wit_name = match overload_suffix_from_index.get(&i) {
+                        Some(suffix) => names::Name {
+                            label: format!("{}{}", &base_wit_name, suffix),
+                            external_id: Some((*ident).into()),
+                        },
+                        None => names::identifier_to_name(*ident, Case::Camel),
+                    };
                     let annotations = match owner_kind {
                         Owner::Resource { .. } => wit::FuncAnnotations::method(*is_static),
                         Owner::Namespace => wit::FuncAnnotations::default(),
                     };
-                    let op_infallible = self.infallible.check_operation(owner, name)
+                    let op_infallible = self.infallible.check_operation(owner, ident)
                         || matches!(ret, Type::Promise(_));
-                    match self.operation(name, args, ret, annotations, op_infallible) {
+                    match self.operation(ident, &wit_name, args, ret, annotations, op_infallible) {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
-                            if is_variadic {
+
+                            if overload_suffix_from_index.contains_key(&i) {
                                 let (interface, resource) = self.metadata_owner(owner, owner_kind);
-                                self.variadics.borrow_mut().push(metadata::Variadic {
+                                self.metadata.borrow_mut().add_overload(
                                     interface,
                                     resource,
-                                    name: names::identifier_to_label(name),
+                                    base_wit_name,
+                                    wit_name.label.clone(),
+                                );
+                            }
+                            if is_variadic {
+                                let (interface, resource) = self.metadata_owner(owner, owner_kind);
+                                self.metadata.borrow_mut().add_variadic(metadata::Variadic {
+                                    interface,
+                                    resource,
+                                    name: wit_name.label.clone(),
                                 });
                             }
                         }
@@ -621,12 +646,12 @@ impl<'a> Generator<'a> {
         wit_funcs
     }
 
-    /// Return the WIT function(s) for a (non-overloaded) WebIDL operation.
-    /// Due to our weird unrolling of variadics, this can return more than one
-    /// function.
+    /// Return the WIT function(s) for a WebIDL operation. Due to our weird
+    /// unrolling of variadics, this can return more than one function.
     fn operation(
         &self,
         ident: &str,
+        wit_name: &names::Name,
         args: &[Argument],
         ret: &Type,
         annotations: wit::FuncAnnotations,
@@ -644,14 +669,13 @@ impl<'a> Generator<'a> {
             t => Some(self.type_to_wit(t, Pos::Result)?),
         };
         let result = self.fallible_result_type(ok_type, infallible);
-        let wit_name = names::identifier_to_name(ident, Case::Camel);
 
         // If we do not have a variadic arg, return just the base function.
         let Some(variadic_arg) = variadic_arg else {
             return Ok((
                 vec![wit::Func {
-                    name: wit_name.label,
-                    external_id: wit_name.external_id,
+                    name: wit_name.label.clone(),
+                    external_id: wit_name.external_id.clone(),
                     annotations,
                     params: fixed_params,
                     result,
@@ -1056,7 +1080,7 @@ impl<'a> Generator<'a> {
         // Enums get a WIT type alias (e.g. `type foo-bar = string;`) and have
         // their actual values emitted in the metadata file at the end.
         if let Some(e) = self.defs.enums.get(ident) {
-            self.enums.borrow_mut().insert(e.name);
+            self.emitted_enums.borrow_mut().insert(e.name);
             let label = names::identifier_to_label(e.name);
             self.define_type(
                 wit::TypeDef::Alias {

@@ -1,6 +1,8 @@
 //! Side information emitted alongside the WIT for use by later stages of
 //! bindings generation.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
 #[derive(Serialize, Default)]
@@ -8,6 +10,8 @@ pub struct Metadata {
     /// Operations that were variadic in WebIDL and have been unrolled into
     /// `name-0` through `name-N`.
     pub variadics: Vec<Variadic>,
+    /// Overloaded operations that were split into one function per overload.
+    pub overloads: Vec<Overload>,
     /// WebIDL constants, which are not emitted to WIT so that bindings can
     /// emit language-native constants instead.
     pub constants: Vec<Constant>,
@@ -18,6 +22,61 @@ pub struct Metadata {
     /// Every (resource, ancestor) pair has a `{resource}-to-{ancestor}`
     /// upcast and a fallible `{ancestor}-to-{resource}` downcast.
     pub hierarchy: Vec<ResourceHierarchy>,
+}
+
+#[derive(Default)]
+pub struct MetadataBuilder {
+    metadata: Metadata,
+    overloads_from_name: HashMap<(String, Option<String>, String), Vec<String>>,
+}
+
+impl MetadataBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_constant(&mut self, c: Constant) {
+        self.metadata.constants.push(c);
+    }
+
+    pub fn add_enum(&mut self, e: Enum) {
+        self.metadata.enums.push(e);
+    }
+
+    pub fn add_variadic(&mut self, v: Variadic) {
+        self.metadata.variadics.push(v)
+    }
+
+    pub fn add_overload(
+        &mut self,
+        interface: String,
+        resource: Option<String>,
+        base_name: impl Into<String>,
+        overload_name: impl Into<String>,
+    ) {
+        self.overloads_from_name
+            .entry((interface, resource, base_name.into()))
+            .or_default()
+            .push(overload_name.into());
+    }
+
+    pub fn set_hierarchy(&mut self, hierarchy: Vec<ResourceHierarchy>) {
+        self.metadata.hierarchy = hierarchy;
+    }
+
+    pub fn finish(mut self) -> Metadata {
+        self.metadata.overloads = self
+            .overloads_from_name
+            .into_iter()
+            .map(|((interface, resource, base), overloads)| Overload {
+                interface,
+                resource,
+                name: base,
+                functions: overloads,
+            })
+            .collect();
+        self.metadata
+    }
 }
 
 #[derive(Serialize)]
@@ -43,6 +102,20 @@ pub struct Variadic {
     pub resource: Option<String>,
     /// The base name of the function before unrolling, e.g. `before`.
     pub name: String,
+}
+
+#[derive(Serialize)]
+pub struct Overload {
+    /// The WIT interface containing the functions, e.g. `global`.
+    pub interface: String,
+    /// The resource the functions belong to, if any, e.g. `element`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+    /// The base name shared by all overloads, e.g. `scroll-to`.
+    pub name: String,
+    /// The WIT labels of the overloads that were actually emitted, in WebIDL
+    /// order, e.g. `["scroll-to-options", "scroll-to-x-y"]`.
+    pub functions: Vec<String>,
 }
 
 #[derive(Serialize)]

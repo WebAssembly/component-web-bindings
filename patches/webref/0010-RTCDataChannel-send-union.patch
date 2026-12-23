@@ -1,0 +1,20 @@
+diff --git a/webidl/webref/webrtc.idl b/webidl/webref/webrtc.idl
+index 4640d22..ef5b561 100644
+--- a/webidl/webref/webrtc.idl
++++ b/webidl/webref/webrtc.idl
+@@ -515,10 +515,11 @@ interface RTCDataChannel : EventTarget {
+   undefined close();
+   attribute EventHandler onmessage;
+   attribute BinaryType binaryType;
+-  undefined send(USVString data);
+-  undefined send(Blob data);
+-  undefined send(ArrayBuffer data);
+-  undefined send(ArrayBufferView data);
++  // undefined send(USVString data);
++  // undefined send(Blob data);
++  // undefined send(ArrayBuffer data);
++  // undefined send(ArrayBufferView data);
++  undefined send((USVString or Blob or ArrayBuffer or ArrayBufferView) data);
+ };
+ 
+ dictionary RTCDataChannelInit {

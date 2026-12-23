@@ -515,10 +515,11 @@ interface RTCDataChannel : EventTarget {
   undefined close();
   attribute EventHandler onmessage;
   attribute BinaryType binaryType;
-  undefined send(USVString data);
-  undefined send(Blob data);
-  undefined send(ArrayBuffer data);
-  undefined send(ArrayBufferView data);
+  // undefined send(USVString data);
+  // undefined send(Blob data);
+  // undefined send(ArrayBuffer data);
+  // undefined send(ArrayBufferView data);
+  undefined send((USVString or Blob or ArrayBuffer or ArrayBufferView) data);
 };
 
 dictionary RTCDataChannelInit {
