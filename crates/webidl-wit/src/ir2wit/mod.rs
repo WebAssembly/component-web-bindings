@@ -235,7 +235,6 @@ impl<'a> Generator<'a> {
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             resource_from_ident.insert(interface.name, (wit_name.label.as_str(), *scope));
         }
-        let mut hierarchy_map: BTreeMap<&str, metadata::ResourceHierarchy> = BTreeMap::new();
         let mut cast_funcs: Vec<wit::Func> = Vec::new();
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             let child = wit_name.label.as_str();
@@ -263,23 +262,15 @@ impl<'a> Generator<'a> {
                     docs: "".into(),
                 });
 
-                hierarchy_map
-                    .entry(child)
-                    .or_insert_with(|| self.resource_hierarchy(child, *scope))
-                    .ancestors
-                    .push(ancestor.into());
-                hierarchy_map
-                    .entry(ancestor)
-                    .or_insert_with(|| self.resource_hierarchy(ancestor, ancestor_scope))
-                    .descendants
-                    .push(child.into());
+                self.metadata.borrow_mut().add_resource_ancestor(
+                    &self.scopes[*scope].name.label,
+                    child,
+                    &self.scopes[ancestor_scope].name.label,
+                    ancestor,
+                );
             }
         }
         self.scopes[cast_scope_id].funcs = cast_funcs;
-        let mut hierarchy: Vec<metadata::ResourceHierarchy> = hierarchy_map.into_values().collect();
-        for h in hierarchy.iter_mut() {
-            h.descendants.sort_by(|a, b| wit::name_cmp(a, b));
-        }
 
         // ====================================================================
         // All generation is now done. Move on to building the final package.
@@ -388,7 +379,6 @@ impl<'a> Generator<'a> {
                     .collect(),
             });
         }
-        self.metadata.borrow_mut().set_hierarchy(hierarchy);
         Some((p, self.metadata.take().finish()))
     }
 
@@ -1568,16 +1558,6 @@ impl<'a> Generator<'a> {
                 Some(names::identifier_to_label(owner)),
             ),
             Owner::Namespace => (names::identifier_to_label(owner), None),
-        }
-    }
-
-    /// An empty metadata hierarchy entry for a resource.
-    fn resource_hierarchy(&self, resource: &str, scope: ScopeId) -> metadata::ResourceHierarchy {
-        metadata::ResourceHierarchy {
-            interface: self.scopes[scope].name.label.clone(),
-            resource: resource.into(),
-            ancestors: Vec::new(),
-            descendants: Vec::new(),
         }
     }
 }

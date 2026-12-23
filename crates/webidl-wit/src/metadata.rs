@@ -1,9 +1,14 @@
 //! Side information emitted alongside the WIT for use by later stages of
 //! bindings generation.
 
-use std::collections::HashMap;
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, HashMap},
+};
 
 use serde::Serialize;
+
+use crate::wit;
 
 #[derive(Serialize, Default)]
 pub struct Metadata {
@@ -28,6 +33,7 @@ pub struct Metadata {
 pub struct MetadataBuilder {
     metadata: Metadata,
     overloads_from_name: HashMap<(String, Option<String>, String), Vec<String>>,
+    hierarchy_from_resource: BTreeMap<String, ResourceHierarchy>,
 }
 
 impl MetadataBuilder {
@@ -60,12 +66,48 @@ impl MetadataBuilder {
             .push(overload_name.into());
     }
 
-    pub fn set_hierarchy(&mut self, hierarchy: Vec<ResourceHierarchy>) {
-        self.metadata.hierarchy = hierarchy;
+    /// Tracks an ancestor for a resource. Because it just pushes
+    /// ancestors/descendants, you must call this in order from children to
+    /// parents.
+    pub fn add_resource_ancestor(
+        &mut self,
+        interface: &str,
+        resource: &str,
+        ancestor_interface: &str,
+        ancestor: &str,
+    ) {
+        self.hierarchy_entry(interface, resource)
+            .ancestors
+            .push(ancestor.into());
+        self.hierarchy_entry(ancestor_interface, ancestor)
+            .descendants
+            .push(resource.into());
     }
 
+    fn hierarchy_entry(&mut self, interface: &str, resource: &str) -> &mut ResourceHierarchy {
+        self.hierarchy_from_resource
+            .entry(resource.into())
+            .or_insert_with(|| ResourceHierarchy {
+                interface: interface.into(),
+                resource: resource.into(),
+                ancestors: Vec::new(),
+                descendants: Vec::new(),
+            })
+    }
+
+    /// Builds the final metadata, sorting everything so that output is
+    /// deterministic. Lists whose order is meaningful (overload functions,
+    /// ancestors, enum values) are left in their original order.
     pub fn finish(mut self) -> Metadata {
-        self.metadata.overloads = self
+        let m = &mut self.metadata;
+
+        m.hierarchy = self.hierarchy_from_resource.into_values().collect();
+        for h in m.hierarchy.iter_mut() {
+            h.descendants.sort_by(|a, b| wit::name_cmp(a, b));
+        }
+        sort_items(&mut m.hierarchy);
+
+        m.overloads = self
             .overloads_from_name
             .into_iter()
             .map(|((interface, resource, base), overloads)| Overload {
@@ -75,8 +117,60 @@ impl MetadataBuilder {
                 functions: overloads,
             })
             .collect();
+        sort_items(&mut m.overloads);
+        sort_items(&mut m.variadics);
+        sort_items(&mut m.constants);
+        m.enums.sort_by(|a, b| wit::name_cmp(&a.name, &b.name));
+
         self.metadata
     }
+}
+
+/// A metadata item that lives in a WIT interface and possibly a resource.
+trait Item {
+    /// (interface, resource, name)
+    fn key(&self) -> (&str, Option<&str>, &str);
+}
+
+impl Item for ResourceHierarchy {
+    fn key(&self) -> (&str, Option<&str>, &str) {
+        (&self.interface, Some(&self.resource), "")
+    }
+}
+
+impl Item for Overload {
+    fn key(&self) -> (&str, Option<&str>, &str) {
+        (&self.interface, self.resource.as_deref(), &self.name)
+    }
+}
+
+impl Item for Variadic {
+    fn key(&self) -> (&str, Option<&str>, &str) {
+        (&self.interface, self.resource.as_deref(), &self.name)
+    }
+}
+
+impl Item for Constant {
+    fn key(&self) -> (&str, Option<&str>, &str) {
+        (&self.interface, self.resource.as_deref(), &self.name)
+    }
+}
+
+/// Sorts items by interface -> resource -> name.
+fn sort_items<T: Item>(items: &mut [T]) {
+    items.sort_by(|a, b| {
+        let (a_interface, a_resource, a_name) = a.key();
+        let (b_interface, b_resource, b_name) = b.key();
+        let resource_ord = match (a_resource, b_resource) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Less,
+            (Some(_), None) => Ordering::Greater,
+            (Some(a), Some(b)) => wit::name_cmp(a, b),
+        };
+        wit::name_cmp(a_interface, b_interface)
+            .then(resource_ord)
+            .then_with(|| wit::name_cmp(a_name, b_name))
+    });
 }
 
 #[derive(Serialize)]
