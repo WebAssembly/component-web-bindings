@@ -13,7 +13,7 @@ interface CSSStyleValue {
 [Exposed=(Window, Worker, PaintWorklet, LayoutWorklet)]
 interface StylePropertyMapReadOnly {
     iterable<USVString, sequence<CSSStyleValue>>;
-    (undefined or CSSStyleValue) get(USVString property);
+    CSSStyleValue? get(USVString property);
     sequence<CSSStyleValue> getAll(USVString property);
     boolean has(USVString property);
     readonly attribute unsigned long size;

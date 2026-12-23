@@ -1,0 +1,115 @@
+diff --git a/webidl/webref/css-typed-om.idl b/webidl/webref/css-typed-om.idl
+index 73de047..3af09b1 100644
+--- a/webidl/webref/css-typed-om.idl
++++ b/webidl/webref/css-typed-om.idl
+@@ -13,7 +13,7 @@ interface CSSStyleValue {
+ [Exposed=(Window, Worker, PaintWorklet, LayoutWorklet)]
+ interface StylePropertyMapReadOnly {
+     iterable<USVString, sequence<CSSStyleValue>>;
+-    (undefined or CSSStyleValue) get(USVString property);
++    CSSStyleValue? get(USVString property);
+     sequence<CSSStyleValue> getAll(USVString property);
+     boolean has(USVString property);
+     readonly attribute unsigned long size;
+diff --git a/webidl/webref/dom.idl b/webidl/webref/dom.idl
+index b50049f..a148411 100644
+--- a/webidl/webref/dom.idl
++++ b/webidl/webref/dom.idl
+@@ -43,7 +43,7 @@ dictionary EventInit {
+ };
+ 
+ partial interface Window {
+-  [Replaceable] readonly attribute (Event or undefined) event; // legacy
++  [Replaceable] readonly attribute Event? event; // legacy
+ };
+ 
+ [Exposed=*]
+diff --git a/webidl/webref/encrypted-media.idl b/webidl/webref/encrypted-media.idl
+index c034cd0..901cffc 100644
+--- a/webidl/webref/encrypted-media.idl
++++ b/webidl/webref/encrypted-media.idl
+@@ -79,7 +79,7 @@ enum MediaKeySessionClosedReason {
+   iterable<BufferSource,MediaKeyStatus>;
+   readonly attribute unsigned long size;
+   boolean has (BufferSource keyId);
+-  (MediaKeyStatus or undefined) get (BufferSource keyId);
++  MediaKeyStatus? get (BufferSource keyId);
+ };
+ 
+ enum MediaKeyStatus {
+diff --git a/webidl/webref/service-workers.idl b/webidl/webref/service-workers.idl
+index 9809267..1804938 100644
+--- a/webidl/webref/service-workers.idl
++++ b/webidl/webref/service-workers.idl
+@@ -62,7 +62,7 @@ interface ServiceWorkerContainer : EventTarget {
+ 
+   [NewObject] Promise<ServiceWorkerRegistration> register((TrustedScriptURL or USVString) scriptURL, optional RegistrationOptions options = {});
+ 
+-  [NewObject] Promise<(ServiceWorkerRegistration or undefined)> getRegistration(optional USVString clientURL = "");
++  [NewObject] Promise<ServiceWorkerRegistration?> getRegistration(optional USVString clientURL = "");
+   [NewObject] Promise<FrozenArray<ServiceWorkerRegistration>> getRegistrations();
+ 
+   undefined startMessages();
+@@ -135,7 +135,7 @@ enum FrameType {
+ [Exposed=ServiceWorker]
+ interface Clients {
+   // The objects returned will be new instances every time
+-  [NewObject] Promise<(Client or undefined)> get(DOMString id);
++  [NewObject] Promise<Client?> get(DOMString id);
+   [NewObject] Promise<FrozenArray<Client>> matchAll(optional ClientQueryOptions options = {});
+   [NewObject] Promise<WindowClient?> openWindow(USVString url);
+   [NewObject] Promise<undefined> claim();
+@@ -208,7 +208,7 @@ partial interface mixin WindowOrWorkerGlobalScope {
+ 
+ [SecureContext, Exposed=(Window,Worker)]
+ interface Cache {
+-  [NewObject] Promise<(Response or undefined)> match(RequestInfo request, optional CacheQueryOptions options = {});
++  [NewObject] Promise<Response?> match(RequestInfo request, optional CacheQueryOptions options = {});
+   [NewObject] Promise<FrozenArray<Response>> matchAll(optional RequestInfo request, optional CacheQueryOptions options = {});
+   [NewObject] Promise<undefined> add(RequestInfo request);
+   [NewObject] Promise<undefined> addAll(sequence<RequestInfo> requests);
+@@ -225,7 +225,7 @@ dictionary CacheQueryOptions {
+ 
+ [SecureContext, Exposed=(Window,Worker)]
+ interface CacheStorage {
+-  [NewObject] Promise<(Response or undefined)> match(RequestInfo request, optional MultiCacheQueryOptions options = {});
++  [NewObject] Promise<Response?> match(RequestInfo request, optional MultiCacheQueryOptions options = {});
+   [NewObject] Promise<boolean> has(DOMString cacheName);
+   [NewObject] Promise<Cache> open(DOMString cacheName);
+   [NewObject] Promise<boolean> delete(DOMString cacheName);
+diff --git a/webidl/webref/urlpattern.idl b/webidl/webref/urlpattern.idl
+index f2d71b0..2659de2 100644
+--- a/webidl/webref/urlpattern.idl
++++ b/webidl/webref/urlpattern.idl
+@@ -57,6 +57,6 @@ dictionary URLPatternResult {
+ 
+ dictionary URLPatternComponentResult {
+   USVString input;
+-  record<USVString, (USVString or undefined)> groups;
++  record<USVString, USVString?> groups;
+ };
+ 
+diff --git a/webidl/webref/wasm-js-api.idl b/webidl/webref/wasm-js-api.idl
+index d200694..b3ad836 100644
+--- a/webidl/webref/wasm-js-api.idl
++++ b/webidl/webref/wasm-js-api.idl
+@@ -146,5 +146,5 @@ interface Exception {
+   constructor(Tag exceptionTag, sequence<any> payload, optional ExceptionOptions options = {});
+   any getArg(Tag exceptionTag, [EnforceRange] unsigned long index);
+   boolean is(Tag exceptionTag);
+-  readonly attribute (DOMString or undefined) stack;
++  readonly attribute DOMString? stack;
+ };
+diff --git a/webidl/webref/webgpu.idl b/webidl/webref/webgpu.idl
+index 424171e..5bc2de1 100644
+--- a/webidl/webref/webgpu.idl
++++ b/webidl/webref/webgpu.idl
+@@ -136,7 +136,7 @@ interface GPUAdapter {
+ dictionary GPUDeviceDescriptor
+          : GPUObjectDescriptorBase {
+     sequence<GPUFeatureName> requiredFeatures = [];
+-    record<DOMString, (GPUSize64 or undefined)> requiredLimits = {};
++    record<DOMString, GPUSize64?> requiredLimits = {};
+     GPUQueueDescriptor defaultQueue = {};
+ };
+ 
