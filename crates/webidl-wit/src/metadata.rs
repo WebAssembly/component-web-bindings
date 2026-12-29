@@ -23,6 +23,8 @@ pub struct Metadata {
     /// WebIDL enums, which are also basically just constants (but strings this
     /// time).
     pub enums: Vec<Enum>,
+    /// Names of callback resource types in the WIT.
+    pub callbacks: Vec<String>,
     /// The inheritance hierarchy of resources, for wasm:js/cast functions.
     /// Every (resource, ancestor) pair has a `{resource}-to-{ancestor}`
     /// upcast and a fallible `{ancestor}-to-{resource}` downcast.
@@ -47,6 +49,10 @@ impl MetadataBuilder {
 
     pub fn add_enum(&mut self, e: Enum) {
         self.metadata.enums.push(e);
+    }
+
+    pub fn add_callback(&mut self, name: String) {
+        self.metadata.callbacks.push(name);
     }
 
     pub fn add_variadic(&mut self, v: Variadic) {
@@ -121,6 +127,7 @@ impl MetadataBuilder {
         sort_items(&mut m.variadics);
         sort_items(&mut m.constants);
         m.enums.sort_by(|a, b| wit::name_cmp(&a.name, &b.name));
+        m.callbacks.sort_by(|a, b| wit::name_cmp(a, b));
 
         self.metadata
     }

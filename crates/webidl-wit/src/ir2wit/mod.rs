@@ -800,6 +800,7 @@ impl<'a> Generator<'a> {
         };
         self.define_resource(callback, CALLBACKS);
         self.callback_impls.borrow_mut().push(callback_impl);
+        self.metadata.borrow_mut().add_callback(label);
         Ok(())
     }
 
