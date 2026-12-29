@@ -14,8 +14,9 @@ use crate::{
     metadata, wit,
 };
 
+const ANY: &str = "any";
 const PROMISE: &str = "promise";
-const PROMISE_ANY: &str = "promise-js-value";
+const PROMISE_ANY: &str = "promise-any";
 const REJECTED: &str = "rejected";
 
 const MAX_VARIADIC_ARGS: usize = 16;
@@ -34,10 +35,12 @@ pub fn generate(
 /// Index into [Generator::scopes]. Scopes are ordered such that each scope
 /// may only `use` types from earlier scopes.
 type ScopeId = usize;
+/// wasm:js/values, which holds the `any` resource type.
+const VALUES: ScopeId = 0;
 /// wasm:js/callbacks, which holds the callback resource types.
-const CALLBACKS: ScopeId = 0;
+const CALLBACKS: ScopeId = 1;
 /// wasm:js/global, which holds most types.
-const GLOBAL: ScopeId = 1;
+const GLOBAL: ScopeId = 2;
 // After GLOBAL comes one scope per exposed WebIDL namespace, then the world.
 
 /// A WIT interface or world that types and funcs can be emitted into.
@@ -119,8 +122,10 @@ impl<'a> Generator<'a> {
             return None;
         };
 
-        // Set up scopes: callbacks, global, one per exposed namespace, and
-        // finally the world. Each may only `use` types from earlier scopes.
+        // Set up scopes: values, callbacks, global, one per exposed namespace,
+        // cast, and finally the world. Each may only `use` types from earlier
+        // scopes.
+        self.push_scope("values".into());
         self.push_scope("callbacks".into());
         self.push_scope("global".into());
         let mut exposed_namespaces: Vec<(ScopeId, &Namespace)> = Vec::new();
@@ -141,8 +146,11 @@ impl<'a> Generator<'a> {
         self.push_scope("cast".into());
         let world_scope_id = self.scopes.len();
         self.push_scope(names::identifier_to_label(global).into());
+        assert!(self.scopes[VALUES].name.label == "values");
         assert!(self.scopes[CALLBACKS].name.label == "callbacks");
         assert!(self.scopes[GLOBAL].name.label == "global");
+
+        self.define_js_values();
 
         // Find all WebIDL interfaces that are exposed on the current global,
         // and generate resource types for all of them before moving on to
@@ -269,6 +277,30 @@ impl<'a> Generator<'a> {
                     ancestor,
                 );
             }
+
+            // `any` is the root of the hierarchy.
+            cast_funcs.push(wit::Func {
+                name: format!("{child}-to-{ANY}"),
+                external_id: None,
+                annotations: wit::FuncAnnotations::default(),
+                params: vec![("value".into(), self.borrow_type(child))],
+                result: Some(self.defined_type(ANY)),
+                docs: "".into(),
+            });
+            cast_funcs.push(wit::Func {
+                name: format!("{ANY}-to-{child}"),
+                external_id: None,
+                annotations: wit::FuncAnnotations::default(),
+                params: vec![("value".into(), self.borrow_type(ANY))],
+                result: Some(self.result_type(Some(self.defined_type(child)), None)),
+                docs: "".into(),
+            });
+            self.metadata.borrow_mut().add_resource_ancestor(
+                &self.scopes[*scope].name.label,
+                child,
+                &self.scopes[VALUES].name.label,
+                ANY,
+            );
         }
         self.scopes[cast_scope_id].funcs = cast_funcs;
 
@@ -383,6 +415,39 @@ impl<'a> Generator<'a> {
             types: Vec::new(),
             funcs: Vec::new(),
         });
+    }
+
+    /// Defines the contents of the wasm:js/values interface, which does not
+    /// come from WebIDL.
+    fn define_js_values(&mut self) {
+        self.define_resource(
+            wit::Resource {
+                name: ANY.into(),
+                external_id: None,
+                parent: None,
+                members: Vec::new(),
+                docs: Vec::new(),
+            },
+            VALUES,
+        );
+
+        let func = |name: &str, params: Vec<(String, wit::Type)>, result: wit::Type| wit::Func {
+            name: name.into(),
+            external_id: None,
+            annotations: wit::FuncAnnotations::default(),
+            params,
+            result: Some(result),
+            docs: "".into(), // TODO(docs)
+        };
+        self.scopes[VALUES].funcs = vec![
+            func(
+                "typeof",
+                vec![("x".into(), self.borrow_type(ANY))],
+                self.scalar_type(wit::TypeKind::String),
+            ),
+            func("undefined", Vec::new(), self.defined_type(ANY)),
+            func("null", Vec::new(), self.defined_type(ANY)),
+        ];
     }
 
     // Return the WIT functions for a given interface or namespace.
@@ -879,7 +944,7 @@ impl<'a> Generator<'a> {
             )?;
             self.define_callback(
                 REJECTED.into(),
-                vec![("reason".into(), self.js_value_type(Pos::Result)?)],
+                vec![("reason".into(), self.any_type(Pos::Result))],
                 Some(any_or_promise_any),
             )?;
         }
@@ -903,15 +968,11 @@ impl<'a> Generator<'a> {
         let mut nullable = false;
         self.flatten_webidl_union(t, &mut flattened_types, &mut nullable);
 
-        // flatten_union doesn't necessarily avoid WIT unions - for example, if
-        // it comes up with WebIDL `any`, that may map to WIT `js-value`. If we
-        // want to make a union of that and other WIT types, then we have to
-        // avoid nesting somehow, so we flatten one more time at the WIT level.
         let mut case_types: Vec<wit::Type> = vec![promise];
         for ft in flattened_types {
             case_types.push(self.type_to_wit(ft, pos)?);
         }
-        let union_type = self.define_union(self.flatten_wit_union(case_types), None, pos);
+        let union_type = self.define_union(case_types, None, pos);
         Ok(match nullable {
             true => self.option_type(union_type),
             false => union_type,
@@ -987,7 +1048,7 @@ impl<'a> Generator<'a> {
         use wit::TypeKind as TK;
 
         Ok(match t {
-            Type::Any => return self.js_value_type(pos),
+            Type::Any => self.any_type(pos),
             Type::Undefined => return Err(Unsupported::Unsupported("undefined".into())),
             Type::Boolean => self.scalar_type(TK::Bool),
             Type::Byte => self.scalar_type(TK::S8),
@@ -1125,20 +1186,9 @@ impl<'a> Generator<'a> {
         })
     }
 
-    /// Our current strategy for passing "any JS value" is a union of f64,
-    /// string, and object. This is really not perfect since it doesn't support
-    /// undefined and null, and booleans get lumped in with numbers. So that's
-    /// nasty. Gotta figure out something better eventually.
-    fn js_value_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
-        Ok(self.define_union(
-            vec![
-                self.scalar_type(wit::TypeKind::F64),
-                self.scalar_type(wit::TypeKind::String),
-                self.object_type(pos)?,
-            ],
-            Some("js-value"),
-            pos,
-        ))
+    fn any_type(&self, pos: Pos) -> wit::Type {
+        self.resource_type(ANY, pos)
+            .expect("`any` should be defined")
     }
 
     fn object_type(&self, pos: Pos) -> Result<wit::Type, Unsupported> {
@@ -1527,25 +1577,6 @@ impl<'a> Generator<'a> {
             },
             _ => out.push(t),
         }
-    }
-
-    fn flatten_wit_union(&self, case_types: Vec<wit::Type>) -> Vec<wit::Type> {
-        let defined_types = self.defined_types.borrow();
-        let mut out: Vec<wit::Type> = Vec::with_capacity(case_types.len());
-        for t in case_types {
-            if let wit::TypeKind::Defined(name) = &t.kind {
-                if let Some(DefinedType {
-                    def: wit::TypeDef::Union { cases, .. },
-                    ..
-                }) = defined_types.get(name)
-                {
-                    out.extend(cases.iter().map(|c| c.ty.clone()));
-                    continue;
-                }
-            }
-            out.push(t);
-        }
-        out
     }
 
     /// Returns the WIT interface and resource (if any) for a member of the

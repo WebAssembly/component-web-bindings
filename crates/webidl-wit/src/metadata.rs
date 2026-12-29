@@ -27,7 +27,8 @@ pub struct Metadata {
     pub callbacks: Vec<String>,
     /// The inheritance hierarchy of resources, for wasm:js/cast functions.
     /// Every (resource, ancestor) pair has a `{resource}-to-{ancestor}`
-    /// upcast and a fallible `{ancestor}-to-{resource}` downcast.
+    /// upcast and a fallible `{ancestor}-to-{resource}` downcast. The root of
+    /// the hierarchy is always `any` from wasm:js/values.
     pub hierarchy: Vec<ResourceHierarchy>,
 }
 
@@ -186,10 +187,10 @@ pub struct ResourceHierarchy {
     pub interface: String,
     /// The resource name, e.g. `HTML-element`.
     pub resource: String,
-    /// Resource names of all WebIDL ancestors, nearest first, e.g.
-    /// `["element", "node", "event-target"]`.
+    /// Resource names of all ancestors, nearest first and ending in `any`, e.g.
+    /// `["element", "node", "event-target", "any"]`. Empty for `any` itself.
     pub ancestors: Vec<String>,
-    /// Resource names of all WebIDL descendants, e.g.
+    /// Resource names of all descendants, e.g.
     /// `["HTML-image-element", ...]`.
     pub descendants: Vec<String>,
 }
