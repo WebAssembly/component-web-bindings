@@ -16,7 +16,7 @@ Reference WebIDL ---> WIT + metadata ---> Language bindings
 
 - **Reference WebIDL:** WebIDL from [Webref](https://github.com/w3c/webref) is vendored to serve as the primary definition of Web APIs. Additional WebIDL is sourced from [Gecko](https://github.com/mozilla-firefox/firefox/) to provide information about whether various APIs can throw. The reference WebIDL is vendored and patched to remove unsupported APIs or otherwise make modifications for compatibility.
 - **WIT:** A [WIT](https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md) file is generated containing definitions of all supported web APIs. This WIT follows the component model [Web Preview 2 conventions](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Web-Preview-Conventions.md).
-- **Metadata:** An extra JSON file is emitted with WebIDL metadata that cannot be expressed in WIT. This file contains information about unrolled variadic functions, WebIDL constants and enums, callbacks, and the WebIDL inheritance hierarchy. Bindings generators can use this information to produce more ergonomic bindings on top of those generated from the WIT.
+- **Metadata:** An extra JSON file is emitted with WebIDL metadata that cannot be expressed in WIT. This file contains information about unrolled variadic functions, renamed items, WebIDL constants and enums, callbacks, and the WebIDL inheritance hierarchy. Bindings generators can use this information to produce more ergonomic bindings on top of those generated from the WIT.
 
 Documentation is additionally sourced from [MDN](https://developer.mozilla.org/).
 

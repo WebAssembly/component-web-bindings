@@ -8,6 +8,7 @@ interface Error {
 };
 
 typedef DOMString CSSOMString;
+typedef Window WindowProxy;
 
 // We represent all typed arrays and buffer-y things as resource types, because
 // many web APIs depend on buffer identify, or use them as out params, etc., or

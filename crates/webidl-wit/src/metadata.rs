@@ -17,6 +17,9 @@ pub struct Metadata {
     pub variadics: Vec<Variadic>,
     /// Overloaded operations that were split into one function per overload.
     pub overloads: Vec<Overload>,
+    /// Items that were renamed to avoid a name collision. Bindings can choose
+    /// to restore the original name if there is no actual conflict.
+    pub renames: Vec<Rename>,
     /// WebIDL constants, which are not emitted to WIT so that bindings can
     /// emit language-native constants instead.
     pub constants: Vec<Constant>,
@@ -58,6 +61,10 @@ impl MetadataBuilder {
 
     pub fn add_variadic(&mut self, v: Variadic) {
         self.metadata.variadics.push(v)
+    }
+
+    pub fn add_rename(&mut self, r: Rename) {
+        self.metadata.renames.push(r);
     }
 
     pub fn add_overload(
@@ -126,6 +133,7 @@ impl MetadataBuilder {
             .collect();
         sort_items(&mut m.overloads);
         sort_items(&mut m.variadics);
+        sort_items(&mut m.renames);
         sort_items(&mut m.constants);
         m.enums.sort_by(|a, b| wit::name_cmp(&a.name, &b.name));
         m.callbacks.sort_by(|a, b| wit::name_cmp(a, b));
@@ -155,6 +163,12 @@ impl Item for Overload {
 impl Item for Variadic {
     fn key(&self) -> (&str, Option<&str>, &str) {
         (&self.interface, self.resource.as_deref(), &self.name)
+    }
+}
+
+impl Item for Rename {
+    fn key(&self) -> (&str, Option<&str>, &str) {
+        (&self.interface, None, &self.name)
     }
 }
 
@@ -218,6 +232,16 @@ pub struct Overload {
     /// The WIT labels of the overloads that were actually emitted, in WebIDL
     /// order, e.g. `["scroll-to-options", "scroll-to-x-y"]`.
     pub functions: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct Rename {
+    /// The WIT interface containing the function, e.g. `global`.
+    pub interface: String,
+    /// The function's label in the WIT, e.g. `global-document`.
+    pub name: String,
+    /// The label it would have had without the collision, e.g. `document`.
+    pub original: String,
 }
 
 #[derive(Serialize)]

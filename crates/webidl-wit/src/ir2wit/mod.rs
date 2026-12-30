@@ -246,6 +246,49 @@ impl<'a> Generator<'a> {
                 self.members(namespace.name, &exposed_members, Owner::Namespace);
         }
 
+        // Mirror the contents of the global object as free-standing functions
+        // (e.g. import `fetch` at the top level in addition to importing
+        // `[method]window.fetch`).
+        {
+            let global_type = names::identifier_to_label(global);
+            let mut next = Some(global);
+            while let Some(ident) = next {
+                let interface = &defs.interfaces[ident];
+                next = interface.parent;
+                let mirrored_members: Vec<&Member> = interface
+                    .members
+                    .iter()
+                    .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
+                    .filter(|m| {
+                        matches!(
+                            m.kind,
+                            MemberKind::Attribute { .. } | MemberKind::Operation { .. }
+                        )
+                    })
+                    .collect();
+                let mut funcs = self.members(interface.name, &mirrored_members, Owner::Global);
+                for f in funcs.iter_mut() {
+                    // HACK: We want `self` on the global to return the same
+                    // type as the global. This happens to be a non-issue for
+                    // `window` because `WindowProxy` is typedef'd to `Window`
+                    // in the prelude, but workers are not so lucky since
+                    // `self` returns `WorkerGlobalScope` when the global has
+                    // a name like `DedicatedWorkerGlobalScope`. We just
+                    // special-case the parameter here because a WebIDL patch
+                    // breaks documentation and so on.
+                    if f.name == "self" {
+                        f.result = Some(self.defined_type(&global_type));
+                    }
+                }
+                self.scopes[GLOBAL].funcs.extend(funcs);
+            }
+            let mut seen: BTreeSet<(String, bool)> = BTreeSet::new();
+            for f in self.scopes[GLOBAL].funcs.iter() {
+                let is_new = seen.insert((f.name.to_ascii_lowercase(), f.annotations.set));
+                assert!(is_new, "duplicate func {} in wasm:js/global", f.name);
+            }
+        }
+
         // Generate wasm:js/cast functions for each interface.
         let mut resource_from_ident: HashMap<&str, (&str, ScopeId)> = HashMap::new();
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
@@ -509,15 +552,6 @@ impl<'a> Generator<'a> {
         for (i, m) in members.iter().enumerate() {
             let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
 
-            // TODO: Should we just drop these things...?
-            if m.ext.has("LegacyUnforgeable") {
-                self.diagnostics.borrow_mut().warning(
-                    "unforgeable",
-                    &item,
-                    "[LegacyUnforgeable] members aren't on the prototype",
-                );
-            }
-
             match &m.kind {
                 // Constants go into the metadata file instead of WIT so that
                 // they can be emitted in bindings as true native constants.
@@ -550,7 +584,11 @@ impl<'a> Generator<'a> {
                     is_static,
                     stringifier,
                 } => {
-                    let wit_name = names::identifier_to_name(*name, Case::Camel);
+                    let mut wit_name = names::identifier_to_name(*name, Case::Camel);
+                    let mut rename: Option<metadata::Rename> = None;
+                    if owner_kind == Owner::Global {
+                        (wit_name, rename) = self.global_func_name(owner, name, wit_name);
+                    }
                     let wit_type_result = match self.type_to_wit(ty, Pos::Result) {
                         Ok(t) => t,
                         Err(e) => {
@@ -573,6 +611,9 @@ impl<'a> Generator<'a> {
                         ),
                         docs: docs.clone(),
                     });
+                    if let Some(rename) = rename {
+                        self.metadata.borrow_mut().add_rename(rename);
+                    }
                     if !readonly {
                         let wit_type_param = match self.type_to_wit(ty, Pos::Param { own: true }) {
                             Ok(t) => t,
@@ -637,16 +678,20 @@ impl<'a> Generator<'a> {
                     };
 
                     let base_wit_name = names::identifier_to_label(*ident);
-                    let wit_name = match overload_suffix_from_index.get(&i) {
+                    let mut wit_name = match overload_suffix_from_index.get(&i) {
                         Some(suffix) => names::Name {
                             label: format!("{}{}", &base_wit_name, suffix),
                             external_id: Some((*ident).into()),
                         },
                         None => names::identifier_to_name(*ident, Case::Camel),
                     };
+                    let mut rename: Option<metadata::Rename> = None;
+                    if owner_kind == Owner::Global {
+                        (wit_name, rename) = self.global_func_name(owner, ident, wit_name);
+                    }
                     let annotations = match owner_kind {
                         Owner::Resource { .. } => wit::FuncAnnotations::method(*is_static),
-                        Owner::Namespace => wit::FuncAnnotations::default(),
+                        Owner::Namespace | Owner::Global => wit::FuncAnnotations::default(),
                     };
                     let op_infallible = self.infallible.check_operation(owner, ident)
                         || matches!(ret, Type::Promise(_));
@@ -663,6 +708,9 @@ impl<'a> Generator<'a> {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
 
+                            if let Some(rename) = rename {
+                                self.metadata.borrow_mut().add_rename(rename);
+                            }
                             if overload_suffix_from_index.contains_key(&i) {
                                 let (interface, resource) = self.metadata_owner(owner, owner_kind);
                                 self.metadata.borrow_mut().add_overload(
@@ -1130,10 +1178,6 @@ impl<'a> Generator<'a> {
 
     fn named_webidl_type(&self, ident: &str, pos: Pos) -> Result<wit::Type, Unsupported> {
         use wit::TypeKind as TK;
-
-        if ident == "WindowProxy" {
-            return self.named_webidl_type("Window", pos);
-        }
 
         if let Some(t) = self.resource_type(ident, pos) {
             return Ok(t);
@@ -1606,7 +1650,35 @@ impl<'a> Generator<'a> {
                 Some(names::identifier_to_label(owner)),
             ),
             Owner::Namespace => (names::identifier_to_label(owner), None),
+            Owner::Global => (self.scopes[GLOBAL].name.label.clone(), None),
         }
+    }
+
+    /// Adds the prefix `global-` to a name if it collides with an already-
+    /// defined type. Also returns a rename record to be added to metadata.
+    fn global_func_name(
+        &self,
+        global_name: &str,
+        ident: &str,
+        name: names::Name,
+    ) -> (names::Name, Option<metadata::Rename>) {
+        if !self.defined_types.borrow().contains_key(&name.label) {
+            return (name, None);
+        }
+
+        let (interface, _) = self.metadata_owner(global_name, Owner::Global);
+        let new_name = format!("global-{}", name.label);
+        (
+            names::Name {
+                label: new_name.clone(),
+                external_id: Some(ident.into()),
+            },
+            Some(metadata::Rename {
+                interface,
+                name: new_name,
+                original: name.label.clone(),
+            }),
+        )
     }
 }
 
@@ -1614,6 +1686,7 @@ impl<'a> Generator<'a> {
 enum Owner {
     Resource { scope: ScopeId },
     Namespace,
+    Global,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
