@@ -87,22 +87,19 @@ pub enum TypeDef {
     Record {
         name: String,
         fields: Vec<(String, Type)>,
-        docs: Vec<String>,
+        docs: String,
     },
     Enum {
         name: String,
         cases: Vec<String>,
-        docs: Vec<String>,
     },
     Alias {
         name: String,
         ty: Type,
-        docs: Vec<String>,
     },
     Union {
         name: String,
         cases: Vec<UnionCase>,
-        docs: String,
     },
 }
 
@@ -122,7 +119,6 @@ impl TypeDef {
 pub struct UnionCase {
     pub name: String,
     pub ty: Type,
-    pub docs: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,7 +127,7 @@ pub struct Resource {
     pub external_id: Option<String>,
     pub parent: Option<String>,
     pub members: Vec<Func>,
-    pub docs: Vec<String>,
+    pub docs: String,
 }
 
 /// ```wit
@@ -166,7 +162,7 @@ impl Use {
 #[derive(Clone, Debug, Default)]
 pub struct Interface {
     pub name: String,
-    pub docs: Vec<String>,
+    pub docs: String,
     pub uses: Vec<Use>,
     pub types: Vec<TypeDef>,
     pub funcs: Vec<Func>,

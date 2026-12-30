@@ -11,6 +11,7 @@ use crate::{
     infallible::Infallible,
     ir::{Argument, Defs, Exposure, ExtAttrValue, Interface, Member, MemberKind, Namespace, Type},
     ir2wit::names::Case,
+    mdn::MdnDocs,
     metadata, wit,
 };
 
@@ -47,6 +48,7 @@ const GLOBAL: ScopeId = 2;
 struct Scope {
     /// Name of the eventual WIT interface, e.g. `callbacks`
     name: names::Name,
+    docs: String,
     types: Vec<wit::TypeDef>,
     funcs: Vec<wit::Func>,
 }
@@ -76,6 +78,8 @@ struct Generator<'a> {
     emitted_enums: RefCell<BTreeSet<&'a str>>,
     /// Contents of INFALLIBLE_APIS.json.
     infallible: Infallible,
+    /// Contents of MDN_DOCS.json.
+    mdn: MdnDocs,
     metadata: RefCell<metadata::MetadataBuilder>,
     diagnostics: RefCell<&'a mut DiagnosticsBuilder>,
 }
@@ -84,9 +88,12 @@ impl<'a> Generator<'a> {
     pub fn new(defs: &'a Defs<'a>, diagnostics: &'a mut DiagnosticsBuilder) -> Generator<'a> {
         let infallible: Infallible = serde_json::from_str(include_str!("../INFALLIBLE_APIS.json"))
             .expect("INFALLIBLE_APIS.json should be valid");
+        let mdn: MdnDocs = serde_json::from_str(include_str!("../MDN_DOCS.json"))
+            .expect("MDN_DOCS.json should be valid");
         Generator {
             defs,
             infallible,
+            mdn,
             defined_types: BTreeMap::new().into(),
             callback_impls: Vec::new().into(),
             scopes: Vec::new(),
@@ -196,7 +203,7 @@ impl<'a> Generator<'a> {
                     external_id: wit_name.external_id.clone(),
                     parent: None, // TODO(subtyping)
                     members: Vec::new(),
-                    docs: Vec::new(),
+                    docs: self.mdn.owner(interface.name),
                 },
                 scope,
             );
@@ -234,6 +241,7 @@ impl<'a> Generator<'a> {
                 .iter()
                 .filter(|m| m.exposure == Exposure::None || m.exposure.exposed(&global_names))
                 .collect();
+            self.scopes[scope].docs = self.mdn.owner(namespace.name);
             self.scopes[scope].funcs =
                 self.members(namespace.name, &exposed_members, Owner::Namespace);
         }
@@ -382,10 +390,10 @@ impl<'a> Generator<'a> {
             });
             interfaces.push(wit::Interface {
                 name: scope.name.label,
+                docs: scope.docs,
                 uses,
                 types: scope.types,
                 funcs: scope.funcs,
-                ..Default::default()
             });
         }
 
@@ -412,6 +420,7 @@ impl<'a> Generator<'a> {
     fn push_scope(&mut self, name: names::Name) {
         self.scopes.push(Scope {
             name,
+            docs: "".into(),
             types: Vec::new(),
             funcs: Vec::new(),
         });
@@ -426,7 +435,7 @@ impl<'a> Generator<'a> {
                 external_id: None,
                 parent: None,
                 members: Vec::new(),
-                docs: Vec::new(),
+                docs: "".into(),
             },
             VALUES,
         );
@@ -437,7 +446,7 @@ impl<'a> Generator<'a> {
             annotations: wit::FuncAnnotations::default(),
             params,
             result: Some(result),
-            docs: "".into(), // TODO(docs)
+            docs: "".into(),
         };
         self.scopes[VALUES].funcs = vec![
             func(
@@ -495,6 +504,7 @@ impl<'a> Generator<'a> {
         }
 
         // Convert all members to WIT definitions.
+        let is_namespace = owner_kind == Owner::Namespace;
         let mut wit_funcs: Vec<wit::Func> = Vec::new();
         for (i, m) in members.iter().enumerate() {
             let item = format!("{}.{}", owner, m.name().unwrap_or("constructor"));
@@ -550,6 +560,7 @@ impl<'a> Generator<'a> {
                             continue;
                         }
                     };
+                    let docs = self.mdn.member(owner, name, *is_static || is_namespace);
                     wit_funcs.push(wit::Func {
                         name: wit_name.label.clone(),
                         external_id: wit_name.external_id.clone(),
@@ -560,7 +571,7 @@ impl<'a> Generator<'a> {
                             self.infallible.check_getter(owner, name)
                                 || matches!(ty, Type::Promise(_)),
                         ),
-                        docs: "".into(), // TODO(docs)
+                        docs: docs.clone(),
                     });
                     if !readonly {
                         let wit_type_param = match self.type_to_wit(ty, Pos::Param { own: true }) {
@@ -583,7 +594,7 @@ impl<'a> Generator<'a> {
                                 None,
                                 self.infallible.check_setter(owner, name),
                             ),
-                            docs: "".into(), // TODO(docs)
+                            docs,
                         })
                     }
 
@@ -592,7 +603,7 @@ impl<'a> Generator<'a> {
                     // really care about except to generate a to-string
                     // method.
                     if *stringifier {
-                        wit_funcs.push(self.to_string_func())
+                        wit_funcs.push(self.to_string_func(owner))
                     }
                 }
 
@@ -606,7 +617,7 @@ impl<'a> Generator<'a> {
                     stringifier,
                 } => {
                     if *stringifier {
-                        wit_funcs.push(self.to_string_func())
+                        wit_funcs.push(self.to_string_func(owner))
                     }
 
                     // All operations require a name except stringifiers and
@@ -639,7 +650,16 @@ impl<'a> Generator<'a> {
                     };
                     let op_infallible = self.infallible.check_operation(owner, ident)
                         || matches!(ret, Type::Promise(_));
-                    match self.operation(ident, &wit_name, args, ret, annotations, op_infallible) {
+                    let docs = self.mdn.member(owner, ident, *is_static || is_namespace);
+                    match self.operation(
+                        ident,
+                        &wit_name,
+                        args,
+                        ret,
+                        annotations,
+                        op_infallible,
+                        &docs,
+                    ) {
                         Ok((funcs, is_variadic)) => {
                             wit_funcs.extend(funcs);
 
@@ -706,6 +726,7 @@ impl<'a> Generator<'a> {
         ret: &Type,
         annotations: wit::FuncAnnotations,
         infallible: bool,
+        docs: &str,
     ) -> Result<(Vec<wit::Func>, bool), Unsupported> {
         let variadic_arg = args.last().filter(|a| a.variadic);
         let fixed_args = match variadic_arg {
@@ -729,7 +750,7 @@ impl<'a> Generator<'a> {
                     annotations,
                     params: fixed_params,
                     result,
-                    docs: "".into(), // TODO(docs)
+                    docs: docs.into(),
                 }],
                 false,
             ));
@@ -749,7 +770,7 @@ impl<'a> Generator<'a> {
                 annotations: annotations.clone(),
                 params: unrolled_params,
                 result: result.clone(),
-                docs: "".into(), // TODO(docs)
+                docs: docs.into(),
             });
         }
         Ok((funcs, true))
@@ -774,7 +795,7 @@ impl<'a> Generator<'a> {
                 true => None,
                 false => Some(self.result_type(Some(resource_type), Some(self.error_type()))),
             },
-            docs: "".into(), // TODO(docs)
+            docs: self.mdn.constructor(owner),
         })
     }
 
@@ -786,7 +807,7 @@ impl<'a> Generator<'a> {
             annotations: wit::FuncAnnotations::constructor(),
             params: vec![("rep".into(), self.scalar_type(wit::TypeKind::U64))],
             result: None,
-            docs: "".into(), // TODO(docs)
+            docs: "".into(),
         }
     }
 
@@ -847,21 +868,21 @@ impl<'a> Generator<'a> {
             annotations: wit::FuncAnnotations::method(false),
             params,
             result: Some(self.result_type(ok_type, Some(self.error_type()))),
-            docs: "".into(), // TODO(docs)
+            docs: "".into(),
         };
         let callback = wit::Resource {
             name: label.clone(),
             external_id: None,
             parent: None,
             members: vec![self.callback_constructor()],
-            docs: Vec::new(),
+            docs: "".into(),
         };
         let callback_impl = wit::Resource {
             name: label.clone(),
             external_id: None,
             parent: None,
             members: vec![self.callback_constructor(), call_func],
-            docs: Vec::new(),
+            docs: "".into(),
         };
         self.define_resource(callback, CALLBACKS);
         self.callback_impls.borrow_mut().push(callback_impl);
@@ -922,9 +943,9 @@ impl<'a> Generator<'a> {
                             }),
                             Some(self.error_type()),
                         )),
-                        docs: "".into(), // TODO(docs)
+                        docs: self.mdn.member("Promise", "then", false),
                     }],
-                    docs: Vec::new(),
+                    docs: self.mdn.owner("Promise"),
                 },
                 GLOBAL,
             );
@@ -1131,7 +1152,6 @@ impl<'a> Generator<'a> {
                 wit::TypeDef::Alias {
                     name: label.clone(),
                     ty: self.scalar_type(TK::String),
-                    docs: Vec::new(), // TODO(docs)
                 },
                 false,
             );
@@ -1282,7 +1302,7 @@ impl<'a> Generator<'a> {
             wit::TypeDef::Record {
                 name: name.clone(),
                 fields,
-                docs: Vec::new(), // TODO(docs)
+                docs: self.mdn.owner(ident),
             },
             has_resource,
         );
@@ -1420,7 +1440,6 @@ impl<'a> Generator<'a> {
             cases.push(wit::UnionCase {
                 name: case_name.clone(),
                 ty,
-                docs: "".into(), // TODO: docs
             });
         }
         let mut union_name = match webidl_name {
@@ -1438,7 +1457,6 @@ impl<'a> Generator<'a> {
             wit::TypeDef::Union {
                 name: union_name.clone(),
                 cases,
-                docs: "".into(),
             },
             has_resource,
         );
@@ -1491,14 +1509,14 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn to_string_func(&self) -> wit::Func {
+    fn to_string_func(&self, owner: &str) -> wit::Func {
         wit::Func {
             name: "to-string".into(),
             external_id: None,
             annotations: wit::FuncAnnotations::method(false),
             params: Vec::new(),
             result: Some(self.scalar_type(wit::TypeKind::String)),
-            docs: "".into(), // TODO(docs)
+            docs: self.mdn.member(owner, "toString", false),
         }
     }
 

@@ -18,6 +18,8 @@ Reference WebIDL ---> WIT + metadata ---> Language bindings
 - **WIT:** A [WIT](https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md) file is generated containing definitions of all supported web APIs. This WIT follows the component model [Web Preview 2 conventions](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Web-Preview-Conventions.md).
 - **Metadata:** An extra JSON file is emitted with WebIDL metadata that cannot be expressed in WIT. This file contains information about unrolled variadic functions, WebIDL constants and enums, callbacks, and the WebIDL inheritance hierarchy. Bindings generators can use this information to produce more ergonomic bindings on top of those generated from the WIT.
 
+Documentation is additionally sourced from [MDN](https://developer.mozilla.org/).
+
 ### Getting started
 
 All required information is already included in a fresh checkout, so you can just run:

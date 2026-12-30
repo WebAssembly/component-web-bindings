@@ -64,9 +64,20 @@ impl fmt::Display for Id<'_> {
 }
 
 pub fn emit(w: &mut impl Write, p: &wit::Package) -> Result<()> {
+    writeln!(w, "// Documentation in this file is from MDN Web Docs")?;
+    writeln!(
+        w,
+        "// (https://developer.mozilla.org) by Mozilla Contributors, licensed under"
+    )?;
+    writeln!(
+        w,
+        "// CC-BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/)."
+    )?;
+    writeln!(w)?;
     writeln!(w, "package {};", p.name)?;
     for i in &p.interfaces {
         writeln!(w)?;
+        emit_docs(w, "", &i.docs)?;
         writeln!(w, "interface {} {{", Id(&i.name))?;
         for u in i.uses.iter() {
             emit_use(w, u)?;
@@ -113,6 +124,7 @@ fn emit_world_item(w: &mut impl Write, keyword: &str, item: &wit::WorldItem) -> 
 fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()> {
     match t {
         wit::TypeDef::Resource(r) => {
+            emit_docs(w, "  ", &r.docs)?;
             emit_external_id(w, "  ", &r.external_id)?;
             if r.members.len() == 0 {
                 writeln!(w, "  {}resource {} {{}}", prefix, Id(&r.name))?;
@@ -124,11 +136,8 @@ fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()
                 writeln!(w, "  }}")?;
             }
         }
-        wit::TypeDef::Record {
-            name,
-            fields,
-            docs: _,
-        } => {
+        wit::TypeDef::Record { name, fields, docs } => {
+            emit_docs(w, "  ", docs)?;
             writeln!(w, "  {}record {} {{", prefix, Id(name))?;
             for (field_name, field_type) in fields.iter() {
                 write!(w, "    {}: ", Id(field_name))?;
@@ -138,16 +147,12 @@ fn emit_typedef(w: &mut impl Write, prefix: &str, t: &wit::TypeDef) -> Result<()
             writeln!(w, "  }}")?;
         }
         wit::TypeDef::Enum { .. } => todo!(),
-        wit::TypeDef::Alias { name, ty, docs: _ } => {
+        wit::TypeDef::Alias { name, ty } => {
             write!(w, "  {}type {} = ", prefix, Id(name))?;
             emit_type(w, ty)?;
             writeln!(w, ";")?;
         }
-        wit::TypeDef::Union {
-            name,
-            cases,
-            docs: _,
-        } => {
+        wit::TypeDef::Union { name, cases } => {
             writeln!(w, "  {}union {} {{", prefix, Id(name))?;
             for case in cases.iter() {
                 write!(w, "    {}(", Id(&case.name))?;
@@ -175,6 +180,17 @@ fn emit_use(w: &mut impl Write, u: &wit::Use) -> Result<()> {
     Ok(())
 }
 
+fn emit_docs(w: &mut impl Write, indent: &str, docs: &str) -> Result<()> {
+    for line in docs.lines() {
+        if line.is_empty() {
+            writeln!(w, "{indent}///")?;
+        } else {
+            writeln!(w, "{indent}/// {line}")?;
+        }
+    }
+    Ok(())
+}
+
 fn emit_external_id(w: &mut impl Write, indent: &str, id: &Option<String>) -> Result<()> {
     if let Some(id) = id {
         writeln!(w, "{indent}@external-id(\"{id}\")")?;
@@ -183,6 +199,7 @@ fn emit_external_id(w: &mut impl Write, indent: &str, id: &Option<String>) -> Re
 }
 
 fn emit_func(w: &mut impl Write, indent: &str, f: &wit::Func) -> Result<()> {
+    emit_docs(w, indent, &f.docs)?;
     emit_external_id(w, indent, &f.external_id)?;
     write!(w, "{indent}")?;
     let static_str = match f.annotations.static_ {
