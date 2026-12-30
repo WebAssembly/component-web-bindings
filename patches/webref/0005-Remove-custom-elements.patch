@@ -1,5 +1,5 @@
 diff --git a/webidl/webref/dom.idl b/webidl/webref/dom.idl
-index f61580f..da8a32d 100644
+index f61580f..4cc5ce0 100644
 --- a/webidl/webref/dom.idl
 +++ b/webidl/webref/dom.idl
 @@ -110,7 +110,7 @@ Document includes NonElementParentNode;
@@ -11,16 +11,20 @@ index f61580f..da8a32d 100644
  };
  Document includes DocumentOrShadowRoot;
  ShadowRoot includes DocumentOrShadowRoot;
-@@ -313,12 +313,12 @@ interface Document : Node {
- interface XMLDocument : Document {};
- 
- dictionary ElementCreationOptions {
--  CustomElementRegistry? customElementRegistry;
--  DOMString is;
-+  // CustomElementRegistry? customElementRegistry;
-+  // DOMString is;
+@@ -286,8 +286,8 @@ interface Document : Node {
+   HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
+   HTMLCollection getElementsByClassName(DOMString classNames);
+
+-  [CEReactions, NewObject] Element createElement(DOMString localName, optional (DOMString or ElementCreationOptions) options = {});
+-  [CEReactions, NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
++  [CEReactions, NewObject] Element createElement(DOMString localName);
++  [CEReactions, NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName);
+   [NewObject] DocumentFragment createDocumentFragment();
+   [NewObject] Text createTextNode(DOMString data);
+   [NewObject] CDATASection createCDATASection(DOMString data);
+@@ -318,7 +318,7 @@ dictionary ElementCreationOptions {
  };
- 
+
  dictionary ImportNodeOptions {
 -  CustomElementRegistry customElementRegistry;
 +  // CustomElementRegistry customElementRegistry;
