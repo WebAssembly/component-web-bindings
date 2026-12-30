@@ -1,0 +1,25 @@
+diff --git a/webidl/webref/html.idl b/webidl/webref/html.idl
+index 47613bb..5221b6b 100644
+--- a/webidl/webref/html.idl
++++ b/webidl/webref/html.idl
+@@ -2235,7 +2235,7 @@ interface mixin WindowEventHandlers {
+   attribute EventHandler onunload;
+ };
+ 
+-typedef (DOMString or Function or TrustedScript) TimerHandler;
++typedef (DOMString or VoidFunction or TrustedScript) TimerHandler;
+ 
+ interface mixin WindowOrWorkerGlobalScope {
+   [Replaceable] readonly attribute USVString origin;
+@@ -2249,9 +2249,9 @@ interface mixin WindowOrWorkerGlobalScope {
+   ByteString atob(DOMString data);
+ 
+   // timers
+-  long setTimeout(TimerHandler handler, optional long timeout = 0, any... arguments);
++  long setTimeout(TimerHandler handler, optional long timeout = 0);
+   undefined clearTimeout(optional long id = 0);
+-  long setInterval(TimerHandler handler, optional long timeout = 0, any... arguments);
++  long setInterval(TimerHandler handler, optional long timeout = 0);
+   undefined clearInterval(optional long id = 0);
+ 
+   // microtask queuing
