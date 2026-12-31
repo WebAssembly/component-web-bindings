@@ -289,14 +289,32 @@ impl<'a> Generator<'a> {
             }
         }
 
-        // Generate wasm:js/cast functions for each interface.
+        // Generate wasm:js/cast functions for each interface, including
+        // self-to-self casts.
         let mut resource_from_ident: HashMap<&str, (&str, ScopeId)> = HashMap::new();
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             resource_from_ident.insert(interface.name, (wit_name.label.as_str(), *scope));
         }
         let mut cast_funcs: Vec<wit::Func> = Vec::new();
+        cast_funcs.push(wit::Func {
+            name: format!("{ANY}-to-{ANY}"),
+            external_id: None,
+            annotations: wit::FuncAnnotations::default(),
+            params: vec![("value".into(), self.borrow_type(ANY))],
+            result: Some(self.defined_type(ANY)),
+            docs: "".into(),
+        });
         for (wit_name, interface, scope) in exposed_interfaces.iter() {
             let child = wit_name.label.as_str();
+            cast_funcs.push(wit::Func {
+                name: format!("{child}-to-{child}"),
+                external_id: None,
+                annotations: wit::FuncAnnotations::default(),
+                params: vec![("value".into(), self.borrow_type(child))],
+                result: Some(self.defined_type(child)),
+                docs: "".into(),
+            });
+
             let mut next = interface.parent;
             while let Some(ident) = next {
                 next = defs.interfaces[ident].parent;

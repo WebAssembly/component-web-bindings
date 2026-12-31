@@ -30,8 +30,9 @@ pub struct Metadata {
     pub callbacks: Vec<String>,
     /// The inheritance hierarchy of resources, for wasm:js/cast functions.
     /// Every (resource, ancestor) pair has a `{resource}-to-{ancestor}`
-    /// upcast and a fallible `{ancestor}-to-{resource}` downcast. The root of
-    /// the hierarchy is always `any` from wasm:js/values.
+    /// upcast and a fallible `{ancestor}-to-{resource}` downcast. Every
+    /// resource in the hierarchy also has an infallible self-to-self cast. The
+    /// root of the hierarchy is always `any` from wasm:js/values.
     pub hierarchy: Vec<ResourceHierarchy>,
 }
 
