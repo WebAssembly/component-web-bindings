@@ -724,8 +724,6 @@ impl<'a> Generator<'a> {
                         &docs,
                     ) {
                         Ok((funcs, is_variadic)) => {
-                            wit_funcs.extend(funcs);
-
                             if let Some(rename) = rename {
                                 self.metadata.borrow_mut().add_rename(rename);
                             }
@@ -744,8 +742,11 @@ impl<'a> Generator<'a> {
                                     interface,
                                     resource,
                                     name: wit_name.label.clone(),
+                                    functions: funcs.iter().map(|f| f.name.clone()).collect(),
                                 });
                             }
+
+                            wit_funcs.extend(funcs);
                         }
                         Err(e) => {
                             self.diagnostics

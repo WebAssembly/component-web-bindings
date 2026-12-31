@@ -111,8 +111,8 @@ impl MetadataBuilder {
     }
 
     /// Builds the final metadata, sorting everything so that output is
-    /// deterministic. Lists whose order is meaningful (overload functions,
-    /// ancestors, enum values) are left in their original order.
+    /// deterministic. Lists whose order is meaningful (overload and variadic
+    /// functions, ancestors, enum values) are left in their original order.
     pub fn finish(mut self) -> Metadata {
         let m = &mut self.metadata;
 
@@ -219,6 +219,9 @@ pub struct Variadic {
     pub resource: Option<String>,
     /// The base name of the function before unrolling, e.g. `before`.
     pub name: String,
+    /// The WIT labels of the unrolled functions, by increasing argument count,
+    /// e.g. `["before-0", "before-1", ...]`.
+    pub functions: Vec<String>,
 }
 
 #[derive(Serialize)]
