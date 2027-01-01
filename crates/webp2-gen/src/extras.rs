@@ -19,11 +19,23 @@ pub fn generate(metadata: &Metadata) -> String {
     out.push_str("use crate::bindings::wasm::js::{cast, global, values, web_assembly};\n");
 
     let rust_types_from_wit_names = names::resource_rust_types(metadata);
+    reexports(&mut out, metadata);
     derefs(&mut out, metadata, &rust_types_from_wit_names);
     clones(&mut out, metadata, &rust_types_from_wit_names);
     constants(&mut out, metadata);
     enums(&mut out, &metadata.enums).unwrap();
     out
+}
+
+/// Re-exports the contents of `global` so that they can be used from the crate
+/// root (and then re-exports enums on top of them).
+fn reexports(out: &mut String, metadata: &Metadata) {
+    out.push_str("\npub use global::*;\n");
+    out.push_str("pub use enums::{\n");
+    for e in &metadata.enums {
+        writeln!(out, "    {},", names::ty(&e.id.name)).unwrap();
+    }
+    out.push_str("};\n");
 }
 
 /// Implements [core::ops::Deref] for resource types with parents.

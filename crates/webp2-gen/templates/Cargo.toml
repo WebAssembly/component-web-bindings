@@ -1,0 +1,13 @@
+[package]
+name = "webp2"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies.wit-bindgen]
+git = "https://github.com/bvisness/wit-bindgen"
+rev = "99e0430a"
+default-features = false
+
+# Keeps this crate out of any workspace that contains it.
+[workspace]

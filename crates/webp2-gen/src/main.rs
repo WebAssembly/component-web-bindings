@@ -34,6 +34,11 @@ fn main() -> Result<()> {
 
     let src = args.output.join("src");
     fs::create_dir_all(&src)?;
+    fs::write(
+        args.output.join("Cargo.toml"),
+        include_str!("../templates/Cargo.toml"),
+    )?;
+    fs::write(src.join("lib.rs"), include_str!("../templates/lib.rs"))?;
     fs::write(src.join("bindings.rs"), patched)?;
     fs::write(src.join("extras.rs"), extras::generate(&metadata))?;
 
