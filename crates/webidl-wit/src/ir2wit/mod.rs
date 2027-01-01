@@ -340,10 +340,8 @@ impl<'a> Generator<'a> {
                 });
 
                 self.metadata.borrow_mut().add_resource_ancestor(
-                    &self.scopes[*scope].name.label,
-                    child,
-                    &self.scopes[ancestor_scope].name.label,
-                    ancestor,
+                    &metadata::Id::new(&self.scopes[*scope].name.label, child),
+                    &metadata::Id::new(&self.scopes[ancestor_scope].name.label, ancestor),
                 );
             }
 
@@ -365,10 +363,8 @@ impl<'a> Generator<'a> {
                 docs: "".into(),
             });
             self.metadata.borrow_mut().add_resource_ancestor(
-                &self.scopes[*scope].name.label,
-                child,
-                &self.scopes[VALUES].name.label,
-                ANY,
+                &metadata::Id::new(&self.scopes[*scope].name.label, child),
+                &metadata::Id::new(&self.scopes[VALUES].name.label, ANY),
             );
         }
         self.scopes[cast_scope_id].funcs = cast_funcs;
@@ -467,7 +463,7 @@ impl<'a> Generator<'a> {
         p.sort();
         for name in self.emitted_enums.take() {
             self.metadata.borrow_mut().add_enum(metadata::Enum {
-                name: names::identifier_to_label(name),
+                id: metadata::Id::new(&scope_labels[GLOBAL], names::identifier_to_label(name)),
                 values: defs.enums[name]
                     .values
                     .iter()
@@ -583,11 +579,13 @@ impl<'a> Generator<'a> {
                     let value = parsed.unwrap_or_else(|_| {
                         panic!("unsupported constant value {value} for {item}")
                     });
-                    let (interface, resource) = self.metadata_owner(owner, owner_kind);
                     self.metadata.borrow_mut().add_constant(metadata::Constant {
-                        interface,
-                        resource,
-                        name: names::identifier_to_label(name),
+                        id: self.metadata_id(
+                            owner,
+                            owner_kind,
+                            names::identifier_to_label(name),
+                            &wit::FuncAnnotations::default(),
+                        ),
                         ty: self.const_type(ty).into(),
                         value,
                     });
@@ -603,9 +601,9 @@ impl<'a> Generator<'a> {
                     stringifier,
                 } => {
                     let mut wit_name = names::identifier_to_name(*name, Case::Camel);
-                    let mut rename: Option<metadata::Rename> = None;
+                    let mut original: Option<String> = None;
                     if owner_kind == Owner::Global {
-                        (wit_name, rename) = self.global_func_name(owner, name, wit_name);
+                        (wit_name, original) = self.global_func_name(name, wit_name);
                     }
                     let wit_type_result = match self.type_to_wit(ty, Pos::Result) {
                         Ok(t) => t,
@@ -617,10 +615,22 @@ impl<'a> Generator<'a> {
                         }
                     };
                     let docs = self.mdn.member(owner, name, *is_static || is_namespace);
+                    let getter_annots = wit::FuncAnnotations::getter(*is_static);
+                    if let Some(original) = &original {
+                        self.metadata.borrow_mut().add_rename(metadata::Rename {
+                            id: self.metadata_id(
+                                owner,
+                                owner_kind,
+                                &wit_name.label,
+                                &getter_annots,
+                            ),
+                            original: original.clone(),
+                        });
+                    }
                     wit_funcs.push(wit::Func {
                         name: wit_name.label.clone(),
                         external_id: wit_name.external_id.clone(),
-                        annotations: wit::FuncAnnotations::getter(*is_static),
+                        annotations: getter_annots,
                         params: Vec::new(),
                         result: self.fallible_result_type(
                             Some(wit_type_result.clone()),
@@ -629,9 +639,6 @@ impl<'a> Generator<'a> {
                         ),
                         docs: docs.clone(),
                     });
-                    if let Some(rename) = rename {
-                        self.metadata.borrow_mut().add_rename(rename);
-                    }
                     if !readonly {
                         let wit_type_param = match self.type_to_wit(ty, Pos::Param { own: true }) {
                             Ok(t) => t,
@@ -644,10 +651,22 @@ impl<'a> Generator<'a> {
                                 continue;
                             }
                         };
+                        let setter_annots = wit::FuncAnnotations::setter(*is_static);
+                        if let Some(original) = original {
+                            self.metadata.borrow_mut().add_rename(metadata::Rename {
+                                id: self.metadata_id(
+                                    owner,
+                                    owner_kind,
+                                    &wit_name.label,
+                                    &setter_annots,
+                                ),
+                                original,
+                            });
+                        }
                         wit_funcs.push(wit::Func {
                             name: wit_name.label,
                             external_id: wit_name.external_id,
-                            annotations: wit::FuncAnnotations::setter(*is_static),
+                            annotations: setter_annots,
                             params: vec![("value".into(), wit_type_param)],
                             result: self.fallible_result_type(
                                 None,
@@ -703,14 +722,15 @@ impl<'a> Generator<'a> {
                         },
                         None => names::identifier_to_name(*ident, Case::Camel),
                     };
-                    let mut rename: Option<metadata::Rename> = None;
+                    let mut original: Option<String> = None;
                     if owner_kind == Owner::Global {
-                        (wit_name, rename) = self.global_func_name(owner, ident, wit_name);
+                        (wit_name, original) = self.global_func_name(ident, wit_name);
                     }
                     let annotations = match owner_kind {
                         Owner::Resource { .. } => wit::FuncAnnotations::method(*is_static),
                         Owner::Namespace | Owner::Global => wit::FuncAnnotations::default(),
                     };
+                    let id = self.metadata_id(owner, owner_kind, &wit_name.label, &annotations);
                     let op_infallible = self.infallible.check_operation(owner, ident)
                         || matches!(ret, Type::Promise(_));
                     let docs = self.mdn.member(owner, ident, *is_static || is_namespace);
@@ -724,24 +744,21 @@ impl<'a> Generator<'a> {
                         &docs,
                     ) {
                         Ok((funcs, is_variadic)) => {
-                            if let Some(rename) = rename {
-                                self.metadata.borrow_mut().add_rename(rename);
+                            if let Some(original) = original {
+                                self.metadata.borrow_mut().add_rename(metadata::Rename {
+                                    id: id.clone(),
+                                    original,
+                                });
                             }
                             if overload_suffix_from_index.contains_key(&i) {
-                                let (interface, resource) = self.metadata_owner(owner, owner_kind);
                                 self.metadata.borrow_mut().add_overload(
-                                    interface,
-                                    resource,
-                                    base_wit_name,
+                                    id.with_name(base_wit_name),
                                     wit_name.label.clone(),
                                 );
                             }
                             if is_variadic {
-                                let (interface, resource) = self.metadata_owner(owner, owner_kind);
                                 self.metadata.borrow_mut().add_variadic(metadata::Variadic {
-                                    interface,
-                                    resource,
-                                    name: wit_name.label.clone(),
+                                    id,
                                     functions: funcs.iter().map(|f| f.name.clone()).collect(),
                                 });
                             }
@@ -1660,43 +1677,50 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// Returns the WIT interface and resource (if any) for a member of the
-    /// given WebIDL interface or namespace, for use in the metadata.
-    fn metadata_owner(&self, owner: &str, owner_kind: Owner) -> (String, Option<String>) {
-        match owner_kind {
+    /// Returns the metadata ID for a member of the given WebIDL interface or
+    /// namespace. `name` is the member's WIT label.
+    fn metadata_id(
+        &self,
+        owner: &str,
+        owner_kind: Owner,
+        name: impl Into<String>,
+        annotations: &wit::FuncAnnotations,
+    ) -> metadata::Id {
+        let (interface, resource) = match owner_kind {
             Owner::Resource { scope } => (
                 self.scopes[scope].name.label.clone(),
                 Some(names::identifier_to_label(owner)),
             ),
             Owner::Namespace => (names::identifier_to_label(owner), None),
             Owner::Global => (self.scopes[GLOBAL].name.label.clone(), None),
+        };
+        let accessor = match (annotations.get, annotations.set) {
+            (true, _) => Some(metadata::Accessor::Get),
+            (_, true) => Some(metadata::Accessor::Set),
+            _ => None,
+        };
+        metadata::Id {
+            interface,
+            resource,
+            name: name.into(),
+            static_: annotations.static_,
+            accessor,
         }
     }
 
     /// Adds the prefix `global-` to a name if it collides with an already-
-    /// defined type. Also returns a rename record to be added to metadata.
-    fn global_func_name(
-        &self,
-        global_name: &str,
-        ident: &str,
-        name: names::Name,
-    ) -> (names::Name, Option<metadata::Rename>) {
+    /// defined type. Also returns the original label if a rename did occur.
+    fn global_func_name(&self, ident: &str, name: names::Name) -> (names::Name, Option<String>) {
         if !self.defined_types.borrow().contains_key(&name.label) {
             return (name, None);
         }
 
-        let (interface, _) = self.metadata_owner(global_name, Owner::Global);
-        let new_name = format!("global-{}", name.label);
         (
             names::Name {
-                label: new_name.clone(),
+                label: format!("global-{}", name.label),
                 external_id: Some(ident.into()),
             },
-            Some(metadata::Rename {
-                interface,
-                name: new_name,
-                original: name.label.clone(),
-            }),
+            Some(name.label),
         )
     }
 }
