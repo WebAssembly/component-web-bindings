@@ -35,9 +35,9 @@ fn derefs(
     for r in &metadata.hierarchy {
         let wit_name = r.id.name.as_str();
         let rust_type = &rust_types_from_wit_names[wit_name];
-        if let Some(parent) = r.ancestors.first() {
-            let parent_type = &rust_types_from_wit_names[parent.as_str()];
-            let upcast = names::cast(rust_type, parent_type);
+        if let Some(wit_parent) = r.ancestors.first() {
+            let parent_type = &rust_types_from_wit_names[wit_parent.as_str()];
+            let upcast = names::cast(wit_name, wit_parent);
             write!(
                 out,
                 "
@@ -126,6 +126,11 @@ fn constants(out: &mut String, metadata: &Metadata) {
 ///         pub const fn as_str(self) -> &'static str { ... }
 ///         pub fn from_str(s: &str) -> ::core::option::Option<Self> { ... }
 ///     }
+///     impl TryFrom<String> for PermissionState { ... }
+///     impl From<PermissionState> for String { ... }
+///     impl Deref for PermissionState { type Target = str; ... }
+///
+/// Because of `Deref`, `&PermissionState::Granted` can be passed as a `&str`.
 ///
 /// This still doesn't give us type safety but at least it makes the ergonomics
 /// better.
@@ -133,6 +138,7 @@ fn constants(out: &mut String, metadata: &Metadata) {
 /// TODO: Update wit-bindgen so you can customize the Rust types that get used
 /// for certain types, or something. Basically we should be able to sub in our
 /// own types for certain WIT types if we wish.
+#[rustfmt::skip]
 fn enums(out: &mut String, enums: &[Enum]) -> Result<()> {
     out.push_str("\n/// Module containing all WebIDL enums.\n");
     out.push_str("pub mod enums {\n");
@@ -142,45 +148,45 @@ fn enums(out: &mut String, enums: &[Enum]) -> Result<()> {
         }
 
         let name = names::ty(&e.id.name);
-        write!(
-            out,
-            "    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n"
-        )?;
+        write!(out, "    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\n")?;
         write!(out, "    pub enum {name} {{\n")?;
         for value in &e.values {
             write!(out, "        {},\n", enum_variant(value))?;
         }
         write!(out, "    }}\n")?;
         write!(out, "    impl {name} {{\n")?;
-        write!(
-            out,
-            "        pub const fn as_str(self) -> &'static str {{\n"
-        )?;
+        write!(out, "        pub const fn as_str(self) -> &'static str {{\n")?;
         write!(out, "            match self {{\n")?;
         for value in &e.values {
-            write!(
-                out,
-                "                Self::{} => {value:?},\n",
-                enum_variant(value),
-            )?;
+            write!(out, "                Self::{} => {value:?},\n", enum_variant(value))?;
         }
         write!(out, "            }}\n")?;
         write!(out, "        }}\n")?;
         write!(out, "\n")?;
-        write!(
-            out,
-            "        pub fn from_str(s: &str) -> ::core::option::Option<Self> {{\n"
-        )?;
-        write!(out, "            match self {{\n")?;
+        write!(out, "        pub fn from_str(s: &str) -> ::core::option::Option<Self> {{\n")?;
+        write!(out, "            match s {{\n")?;
         for value in &e.values {
-            write!(
-                out,
-                "                {value:?} => ::core::option::Option::Some(Self::{}),\n",
-                enum_variant(value),
-            )?;
+            write!(out, "                {value:?} => ::core::option::Option::Some(Self::{}),\n", enum_variant(value))?;
         }
         write!(out, "                _ => ::core::option::Option::None,\n")?;
         write!(out, "            }}\n")?;
+        write!(out, "        }}\n")?;
+        write!(out, "    }}\n")?;
+        write!(out, "    impl ::core::convert::TryFrom<::std::string::String> for {name} {{\n")?;
+        write!(out, "        type Error = ::std::string::String;\n")?;
+        write!(out, "        fn try_from(s: ::std::string::String) -> ::core::result::Result<Self, ::std::string::String> {{\n")?;
+        write!(out, "            Self::from_str(&s).ok_or(s)\n")?;
+        write!(out, "        }}\n")?;
+        write!(out, "    }}\n")?;
+        write!(out, "    impl ::core::convert::From<{name}> for ::std::string::String {{\n")?;
+        write!(out, "        fn from(e: {name}) -> Self {{\n")?;
+        write!(out, "            e.as_str().into()\n")?;
+        write!(out, "        }}\n")?;
+        write!(out, "    }}\n")?;
+        write!(out, "    impl ::core::ops::Deref for {name} {{\n")?;
+        write!(out, "        type Target = str;\n")?;
+        write!(out, "        fn deref(&self) -> &str {{\n")?;
+        write!(out, "            self.as_str()\n")?;
         write!(out, "        }}\n")?;
         write!(out, "    }}\n")?;
     }
