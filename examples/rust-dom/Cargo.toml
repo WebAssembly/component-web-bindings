@@ -1,0 +1,11 @@
+[package]
+name = "rust-dom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+webp2 = { path = "../../out/rust" }
+
+# Exclude this example from the root workspace.
+[workspace]

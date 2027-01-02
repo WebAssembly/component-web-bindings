@@ -1,4 +1,6 @@
 .vscode/
 /target
+/examples/*/target
+/examples/*/Cargo.lock
 /out
 /webidl/gecko
